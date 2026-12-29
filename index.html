@@ -173,13 +173,14 @@ const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4)
 const showDay=d=>d.split('-').reverse().join('/');
 const last=(c,t)=>(S.notes[key(c)]?.log||[]).filter(l=>l.type===t).reduce((a,l)=>!a||dayOf(l)>=dayOf(a)?l:a,null);
 const CALL=[['Chamada efetuada com sucesso','ok'],['Não atendeu','warn'],['Desligou','bad']],MAIL=[['Email enviado com sucesso','ok'],['Falhou o envio','bad']];
-const cls=r=>([...CALL,...MAIL].find(x=>x[0]===r)||[,''])[1];
+const contacted=c=>['call','mail','letter'].some(t=>last(c,t));
+const cls=r=>([...CALL,...MAIL,['Carta enviada','ok']].find(x=>x[0]===r)||[,''])[1];
 const check=c=>c.total<0&&(c.printed==null||Math.abs(c.printed-c.total)>.005);
 const maxLate=c=>Math.max(0,...c.docs.map(d=>d.late));
 let q='',filter='',sort='name';
 function visible(){
   let l=cur().report.clients.filter(c=>(c.name+' '+c.num).toLowerCase().includes(q.toLowerCase()));
-  l=l.filter(c=>!filter||(filter==='debt'?c.total>0:filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c):filter==='none'?!last(c,'call')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
+  l=l.filter(c=>!filter||(filter==='debt'?c.total>0:filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c):filter==='none'?!contacted(c)&&c.total>0:filter==='letter'?!!last(c,'letter'):filter==='noletter'?!last(c,'letter')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
   if(sort==='total')l.sort((a,b)=>b.total-a.total);else if(sort==='late')l.sort((a,b)=>maxLate(b)-maxLate(a));else l.sort((a,b)=>a.name.localeCompare(b.name,'pt'));
   return l;
 }
@@ -187,16 +188,16 @@ function render(){
   renderTabs();
   if(!cur()){$('#app').innerHTML='<div id="drop"><h2>Arraste para aqui o PDF da agenda de dívidas</h2><p class="muted">ou use o botão "Importar PDF". O ficheiro é lido neste computador e não é enviado para lado nenhum.</p></div>';return}
   const R=cur().report,sum=R.clients.filter(c=>!check(c)).reduce((s,c)=>s+c.total,0),ok=R.printedTotal!=null&&Math.abs(sum-R.printedTotal)<.01;
-  const debt=R.clients.filter(c=>c.total>0),done=debt.filter(c=>last(c,'call')||last(c,'mail')).length;
+  const debt=R.clients.filter(c=>c.total>0),done=debt.filter(contacted).length;
   $('#app').innerHTML=`<div class="cards"><div class="card">Total não regularizado<b>${eur(sum)}</b><span class="tag ${ok?'ok':'bad'}">${ok?'Confere com o mapa':'Não confere com o mapa'}</span></div>
   <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${debt.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>
   <div class="tools"><input id="q" placeholder="Procurar cliente ou número" value="${esc(q)}">
-  <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['none','Por telefonar'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','A verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
+  <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['none','Por contactar'],['letter','Carta enviada'],['noletter','Sem carta enviada'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','A verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
   <select id="sort">${[['name','Ordem alfabética'],['total','Maior valor'],['late','Maior atraso']].map(([v,t])=>`<option value="${v}" ${v===sort?'selected':''}>${t}</option>`).join('')}</select></div><div id="list"></div>`;
   $('#q').oninput=e=>{q=e.target.value;list()};$('#filter').onchange=e=>{filter=e.target.value;list()};$('#sort').onchange=e=>{sort=e.target.value;list()};
   list();
 }
-function tags(c){return (check(c)?'<span class="tag bad">A verificar</span>':'')+['call','mail'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
+function tags(c){return (check(c)?'<span class="tag bad">A verificar</span>':'')+['call','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
 function list(){
   const open=new Set([...document.querySelectorAll('details[open]')].map(d=>d.dataset.k));
   const L=visible();
@@ -213,17 +214,27 @@ function body(d,c){
   <div class="contact"><strong>Chamada</strong><input type="date" data-day="call" value="${today()}" aria-label="Dia da chamada">${CALL.map(x=>`<button class="${x[1]}" data-t="call" data-r="${x[0]}">${x[0]}</button>`).join('')}</div>
   <div class="contact"><strong>Email</strong><input type="date" data-day="mail" value="${today()}" aria-label="Dia do email"><input class="email" type="text" inputmode="email" value="${esc(n.email)}" placeholder="Email(s) contactado(s), separados por ;" aria-label="Email contactado"></div>
   <div class="contact"><strong></strong>${MAIL.map(x=>`<button class="${x[1]}" data-t="mail" data-r="${x[0]}">${x[0]}</button>`).join('')}</div>
+  <div class="contact"><strong>Carta</strong><input type="date" data-day="letter" value="${last(c,'letter')?dayOf(last(c,'letter')):today()}" aria-label="Dia da carta"><label><input type="checkbox" class="letter" ${last(c,'letter')?'checked':''}> Carta enviada ao cliente</label></div>
   <ul>${n.log.map((l,i)=>`<li>${esc(l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''} <button data-del="${i}" aria-label="Apagar registo">×</button></li>`).join('')}</ul>
   <textarea rows="2" placeholder="Observações">${esc(n.obs)}</textarea>`;
   b.querySelector('.phone').oninput=e=>{n.phone=e.target.value;save()};
   b.querySelector('.email').oninput=e=>{n.email=e.target.value;save()};
   b.querySelector('textarea').oninput=e=>{n.obs=e.target.value;save()};
   const days=d.days||(d.days={});
-  b.querySelectorAll('[data-day]').forEach(i=>{i.value=days[i.dataset.day]||i.value;i.onchange=()=>days[i.dataset.day]=i.value});
+  b.querySelectorAll('[data-day]').forEach(i=>{if(!(i.dataset.day==='letter'&&last(c,'letter')))i.value=days[i.dataset.day]||i.value;
+    i.onchange=()=>{days[i.dataset.day]=i.value;const l=i.dataset.day==='letter'&&last(c,'letter');if(l&&i.value){l.day=i.value;l.when=showDay(i.value);save();refresh(d,c)}}});
   b.querySelectorAll('button').forEach(x=>x.onclick=()=>{
     const day=x.dataset.t?b.querySelector(`[data-day="${x.dataset.t}"]`).value||today():'';
     if(x.dataset.del!=null)n.log.splice(+x.dataset.del,1);else n.log.push({type:x.dataset.t,result:x.dataset.r,to:x.dataset.t==='mail'?(n.email||'').trim():'',day,when:showDay(day)});
-    save();const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(k=>last(k,'call')||last(k,'mail')).length} de ${dl.length}`;d.querySelectorAll('summary .tag').forEach(t=>t.remove());d.querySelector('.tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c)});
+    save();refresh(d,c)});
+  b.querySelector('.letter').onchange=e=>{
+    n.log=n.log.filter(l=>l.type!=='letter');
+    if(e.target.checked){const day=b.querySelector('[data-day="letter"]').value||today();n.log.push({type:'letter',result:'Carta enviada',day,when:showDay(day)})}
+    save();refresh(d,c)};
+}
+function refresh(d,c){
+  const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
+  d.querySelectorAll('summary .tag').forEach(x=>x.remove());d.querySelector('.tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c);
 }
 async function load(f){
   if(!f)return;$('#msg').textContent='A ler o ficheiro…';
@@ -250,7 +261,7 @@ function sheet(){
   const name=c=>`${esc(c.name)}${c.num?' (nº '+esc(c.num)+')':''}`;
   const tries=(c,t)=>(note_(c).log||[]).filter(l=>l.type===t).sort((a,b)=>dayOf(a).localeCompare(dayOf(b))).map(l=>`<div>${esc(dayOf(l)?showDay(dayOf(l)):l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''}</div>`).join('')||'—';
   $('#sheet').innerHTML=`<h2>Imper Regas · Registo de contactos a clientes</h2><div>Mapa de ${esc(R.date)} · Impresso em ${showDay(today())} · Contactados ${done.length} de ${debt.length} clientes com dívida</div>
-  <h3>Clientes com informação registada (${info.length})</h3>${info.length?`<table><thead><tr><th>Cliente</th><th class="r">Valor</th><th>Telefone</th><th>Chamadas</th><th>Email contactado</th><th>Envios de email</th><th>Observações</th></tr></thead><tbody>${info.map(c=>{const n=note_(c);return `<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td>${esc(n.phone||c.phone)||'—'}</td><td>${tries(c,'call')}</td><td>${esc(n.email)||'—'}</td><td>${tries(c,'mail')}</td><td>${esc(n.obs)}</td></tr>`}).join('')}</tbody></table>`:'<p>Ainda não há registos.</p>'}
+  <h3>Clientes com informação registada (${info.length})</h3>${info.length?`<table><thead><tr><th>Cliente</th><th class="r">Valor</th><th>Telefone</th><th>Chamadas</th><th>Email contactado</th><th>Envios de email</th><th>Carta</th><th>Observações</th></tr></thead><tbody>${info.map(c=>{const n=note_(c);return `<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td>${esc(n.phone||c.phone)||'—'}</td><td>${tries(c,'call')}</td><td>${esc(n.email)||'—'}</td><td>${tries(c,'mail')}</td><td>${tries(c,'letter')}</td><td>${esc(n.obs)}</td></tr>`}).join('')}</tbody></table>`:'<p>Ainda não há registos.</p>'}
   <h3>Por contactar (${todo.length})</h3><table><thead><tr><th>Cliente</th><th class="r">Valor</th><th class="r">Maior atraso (dias)</th></tr></thead><tbody>${todo.map(c=>`<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td class="r">${maxLate(c)}</td></tr>`).join('')}</tbody></table>`;
 }
 addEventListener('beforeprint',sheet);
@@ -260,8 +271,8 @@ addEventListener('dragover',e=>{e.preventDefault();$('#drop')?.classList.add('ov
 addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
 $('#csv').onclick=()=>{if(!cur())return;
   const cell=v=>{let s=String(v??'');if(/^[=+@-]/.test(s)&&!/^-?\d+(,\d+)?$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
-  const rows=[['Nº','Cliente','Valor em dívida','Telefone','Chamada','Data da chamada','Email contactado','Envio de email','Data do email','Observações']];
-  visible().forEach(c=>{const n=S.notes[key(c)]||{},a=last(c,'call')||{},m=last(c,'mail')||{};rows.push([c.num,c.name,c.total.toFixed(2).replace('.',','),n.phone||c.phone,a.result,a.when,n.email||m.to,m.result,m.when,n.obs])});
+  const rows=[['Nº','Cliente','Valor em dívida','Telefone','Chamada','Data da chamada','Email contactado','Envio de email','Data do email','Carta enviada','Observações']];
+  visible().forEach(c=>{const n=S.notes[key(c)]||{},a=last(c,'call')||{},m=last(c,'mail')||{};rows.push([c.num,c.name,c.total.toFixed(2).replace('.',','),n.phone||c.phone,a.result,a.when,n.email||m.to,m.result,m.when,last(c,'letter')?.when,n.obs])});
   down('Cobrancas Imper Regas.csv','\ufeff'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv')};
 $('#bkp').onclick=()=>down('Copia cobrancas.json',JSON.stringify(S),'application/json');
 $('#rest').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!d.notes||!(d.report||d.tabs))throw 0;S=fix(d);save();render();$('#msg').textContent='Cópia reposta.'}catch(x){$('#msg').textContent='Este ficheiro não é uma cópia válida.'}e.target.value=''};
