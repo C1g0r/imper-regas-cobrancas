@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Imper Regas — Cobranças</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Arial,sans-serif;background:#f3f6f9;color:#1c2b3a}
+header{background:#12395f;color:#fff;padding:14px 20px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;border-bottom:4px solid #e8861c}
+h1{font-size:19px;margin:0 auto 0 0}
+button,.btn,select,input,textarea{font:inherit;border:1px solid #bfccd8;border-radius:7px;padding:7px 11px;background:#fff;color:inherit}
+button,.btn{cursor:pointer}header button,header .btn{color:#1c2b3a}header .btn.primary{color:#fff}.primary{background:#2e8b57;border-color:#2e8b57;color:#fff}
+main{max-width:1100px;margin:auto;padding:16px}
+#drop{border:2px dashed #8aa3ba;border-radius:12px;padding:50px 20px;text-align:center;background:#fff}
+#drop.over{background:#e3f4e9;border-color:#2e8b57}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.card{background:#fff;border-radius:10px;padding:12px 14px;border:1px solid #dce4ec}.card b{display:block;font-size:20px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.tools input{flex:1;min-width:180px}
+details{background:#fff;border:1px solid #dce4ec;border-radius:10px;margin-bottom:8px}
+summary{cursor:pointer;padding:11px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+summary .n{font-weight:600;margin-right:auto}.tot{font-weight:700;font-variant-numeric:tabular-nums;min-width:100px;text-align:right}
+.tag{font-size:12px;border-radius:20px;padding:2px 9px;background:#e8edf2}
+.ok{background:#cdeed6}.warn{background:#ffeeb0}.bad{background:#ffd0d0}
+.body{padding:0 14px 14px}.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px}th,td{padding:5px 8px;border-bottom:1px solid #e6ecf2;text-align:left}
+.r{text-align:right;font-variant-numeric:tabular-nums}
+.contact{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 6px;align-items:center}.contact strong{width:70px}
+textarea{width:100%;margin-top:6px}ul{margin:6px 0;padding-left:18px}.muted{color:#617386}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px;border-bottom:2px solid #12395f}
+#tabs span{display:flex}#tabs button{border-radius:8px 8px 0 0;border-bottom:0}#tabs span button+button{border-left:0;padding:7px 8px}#tabs .on button{background:#12395f;color:#fff}
+.email{flex:1;min-width:220px}
+#sheet{display:none}
+@media print{@page{size:A4 landscape;margin:10mm}
+header,main{display:none}body{background:#fff;color:#000;font-size:11px}#sheet{display:block}
+#sheet h2{font-size:16px;margin:0 0 2px}#sheet h3{font-size:13px;margin:14px 0 4px}
+#sheet table{white-space:normal;font-size:10.5px}#sheet th,#sheet td{border:1px solid #999;vertical-align:top;padding:3px 5px;overflow-wrap:anywhere}
+#sheet td.r,#sheet th.r{white-space:nowrap}thead{display:table-header-group}tr{break-inside:avoid}}
+</style></head><body>
+<header><h1>Imper Regas · Cobranças</h1>
+<label class="btn primary">Importar PDF<input id="file" type="file" accept=".pdf" hidden></label>
+<button id="html">Ativar gravação automática</button><button id="csv">Exportar para Excel</button><button id="bkp">Guardar cópia</button>
+<label class="btn">Repor cópia<input id="rest" type="file" accept=".json" hidden></label>
+<button id="print">Imprimir</button></header>
+<main><p id="msg" role="status"></p><nav id="tabs"></nav><div id="app"></div></main>
+<div id="sheet"></div>
+<script type="application/json" id="dados">null</script>
+<script>/*PDFJS*/</script><script>/*WORKER*/</script>
+<script>
+/*PARSER*/
+const $=s=>document.querySelector(s),KEY='imperregas-cobrancas';
+const SHELL=document.documentElement.cloneNode(true);
+function fix(d){d=d||{};d.notes=d.notes||{};d.tabs=d.tabs||(d.report?[{id:'t0',file:'',report:d.report}]:[]);delete d.report;d.active=d.active||d.tabs[0]?.id||'';d.saved=d.saved||0;return d}
+let inFile=null,inBrowser=null;
+try{inFile=JSON.parse($('#dados').textContent)}catch(e){}
+try{inBrowser=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+let S=fix(inBrowser&&(!inFile||(inBrowser.saved||0)>(inFile.saved||0))?inBrowser:inFile),fileStamp=inFile?.saved||0,handle=null;
+const cur=()=>S.tabs.find(x=>x.id===S.active)||S.tabs[0];
+function store(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){$('#msg').textContent='Este navegador não deixa guardar. Use "Guardar no HTML" antes de fechar.'}}
+const AUTO=!!window.showSaveFilePicker;
+let allowed=false,timer=null,queue=Promise.resolve();
+function status(){$('#html').textContent=!AUTO?(S.saved>fileStamp?'Guardar no HTML •':'Guardar no HTML'):allowed?(S.saved>fileStamp?'A gravar…':'✓ Gravação automática'):(handle?'Retomar gravação automática':'Ativar gravação automática')}
+function save(){S.saved=Date.now();store();status();if(allowed){clearTimeout(timer);timer=setTimeout(write,800)}}
+function write(){
+  queue=queue.then(async()=>{
+    const stamp=S.saved,w=await handle.createWritable();await w.write(page());await w.close();fileStamp=stamp;status();
+  }).catch(e=>{allowed=false;status();$('#msg').textContent='A gravação automática parou: '+e.message+'. Clique no botão para retomar.'});
+  return queue;
+}
+function db(mode,fn){return new Promise((ok,no)=>{const o=indexedDB.open(KEY,1);o.onupgradeneeded=()=>o.result.createObjectStore('h');o.onerror=()=>no(o.error);
+  o.onsuccess=()=>{let tx,r;try{tx=o.result.transaction('h',mode);r=fn(tx.objectStore('h'))}catch(e){return no(e)}tx.oncomplete=()=>{o.result.close();ok(r.result)};tx.onerror=tx.onabort=()=>no(tx.error)}})}
+addEventListener('beforeunload',e=>{if(S.saved>fileStamp){e.preventDefault();e.returnValue=''}});
+function page(){const c=SHELL.cloneNode(true);c.querySelector('#dados').textContent=JSON.stringify(S).replace(/</g,'\\u003c');return '<!DOCTYPE html>\n'+c.outerHTML}
+async function saveHtml(){
+  const name='Cobrancas Imper Regas.html';
+  if(!AUTO){const stamp=S.saved;down(name,page(),'text/html');fileStamp=stamp;status();$('#msg').textContent='Este navegador não permite gravação automática no ficheiro. Foi descarregada uma cópia com os dados; para gravar automaticamente use o Chrome ou o Edge no computador.';return}
+  try{
+    if(handle&&!allowed&&await handle.requestPermission({mode:'readwrite'})!=='granted')return;
+    if(!handle){
+      handle=await showSaveFilePicker({suggestedName:name,types:[{description:'Página HTML',accept:{'text/html':['.html']}}]});
+      try{await db('readwrite',s=>s.put(handle,location.pathname))}catch(e){}
+    }
+    allowed=true;await write();
+    if(allowed)$('#msg').textContent='Gravação automática ativa no ficheiro '+(handle.name||name)+'.';
+  }catch(e){if(e.name!=='AbortError'){handle=null;allowed=false;status();$('#msg').textContent='Não foi possível gravar: '+e.message}}
+}
+async function resume(){
+  if(!AUTO)return;
+  try{const h=await db('readonly',s=>s.get(location.pathname));if(!h)return;handle=h;allowed=await h.queryPermission({mode:'readwrite'})==='granted';status();if(allowed&&S.saved>fileStamp)write()}catch(e){}
+}
+const eur=v=>v.toLocaleString('pt-PT',{style:'currency',currency:'EUR'});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const key=c=>c.num||c.name.toUpperCase();
+const note=c=>S.notes[key(c)]||(S.notes[key(c)]={phone:'',email:'',obs:'',log:[]});
+const dayOf=l=>l.day||(m=>m?'20'+m[3]+'-'+m[2]+'-'+m[1]:'')(String(l.when).match(/^(\d\d)\/(\d\d)\/(\d\d)/));
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const showDay=d=>d.split('-').reverse().join('/');
+const last=(c,t)=>(S.notes[key(c)]?.log||[]).filter(l=>l.type===t).reduce((a,l)=>!a||dayOf(l)>=dayOf(a)?l:a,null);
+const CALL=[['Chamada efetuada com sucesso','ok'],['Não atendeu','warn'],['Desligou','bad']],MAIL=[['Email enviado com sucesso','ok'],['Falhou o envio','bad']];
+const cls=r=>([...CALL,...MAIL].find(x=>x[0]===r)||[,''])[1];
+const check=c=>c.total<0&&(c.printed==null||Math.abs(c.printed-c.total)>.005);
+const maxLate=c=>Math.max(0,...c.docs.map(d=>d.late));
+let q='',filter='',sort='name';
+function visible(){
+  let l=cur().report.clients.filter(c=>(c.name+' '+c.num).toLowerCase().includes(q.toLowerCase()));
+  l=l.filter(c=>!filter||(filter==='debt'?c.total>0:filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c):filter==='none'?!last(c,'call')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
+  if(sort==='total')l.sort((a,b)=>b.total-a.total);else if(sort==='late')l.sort((a,b)=>maxLate(b)-maxLate(a));else l.sort((a,b)=>a.name.localeCompare(b.name,'pt'));
+  return l;
+}
+function render(){
+  renderTabs();
+  if(!cur()){$('#app').innerHTML='<div id="drop"><h2>Arraste para aqui o PDF da agenda de dívidas</h2><p class="muted">ou use o botão "Importar PDF". O ficheiro é lido neste computador e não é enviado para lado nenhum.</p></div>';return}
+  const R=cur().report,sum=R.clients.filter(c=>!check(c)).reduce((s,c)=>s+c.total,0),ok=R.printedTotal!=null&&Math.abs(sum-R.printedTotal)<.01;
+  const debt=R.clients.filter(c=>c.total>0),done=debt.filter(c=>last(c,'call')||last(c,'mail')).length;
+  $('#app').innerHTML=`<div class="cards"><div class="card">Total não regularizado<b>${eur(sum)}</b><span class="tag ${ok?'ok':'bad'}">${ok?'Confere com o mapa':'Não confere com o mapa'}</span></div>
+  <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${debt.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>
+  <div class="tools"><input id="q" placeholder="Procurar cliente ou número" value="${esc(q)}">
+  <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['none','Por telefonar'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','A verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
+  <select id="sort">${[['name','Ordem alfabética'],['total','Maior valor'],['late','Maior atraso']].map(([v,t])=>`<option value="${v}" ${v===sort?'selected':''}>${t}</option>`).join('')}</select></div><div id="list"></div>`;
+  $('#q').oninput=e=>{q=e.target.value;list()};$('#filter').onchange=e=>{filter=e.target.value;list()};$('#sort').onchange=e=>{sort=e.target.value;list()};
+  list();
+}
+function tags(c){return (check(c)?'<span class="tag bad">A verificar</span>':'')+['call','mail'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
+function list(){
+  const open=new Set([...document.querySelectorAll('details[open]')].map(d=>d.dataset.k));
+  const L=visible();
+  $('#list').innerHTML=L.map(c=>`<details data-k="${esc(key(c))}" ${open.has(key(c))?'open':''}><summary><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span></summary><div class="body"></div></details>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
+  document.querySelectorAll('details').forEach((d,i)=>{d.ontoggle=()=>d.open&&body(d,L[i]);if(d.open)body(d,L[i])});
+}
+function body(d,c){
+  const n=note(c),b=d.querySelector('.body');
+  b.innerHTML=`${check(c)?'<p class="tag bad">O mapa não traz um subtotal igual à soma destes documentos. Fica fora do total; confirme no PHC.</p>':''}
+  <div class="scroll"><table><tr><th>Emissão</th><th>Descrição</th><th class="r">Valor</th><th class="r">Idade</th><th>Vencimento</th><th class="r">Atraso</th><th>Vendedor</th></tr>
+  ${c.docs.map(x=>`<tr><td>${x.em}</td><td>${esc(x.desc)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.age}</td><td>${x.due}</td><td class="r">${x.late}</td><td>${esc(x.seller)}</td></tr>`).join('')}
+  <tr><th colspan="2">Total não regularizado</th><th class="r">${eur(c.total)}</th><th colspan="4"></th></tr></table></div>
+  <div class="contact"><strong>Telefone</strong><input class="phone" type="tel" value="${esc(n.phone||c.phone)}" placeholder="Escrever número"></div>
+  <div class="contact"><strong>Chamada</strong><input type="date" data-day="call" value="${today()}" aria-label="Dia da chamada">${CALL.map(x=>`<button class="${x[1]}" data-t="call" data-r="${x[0]}">${x[0]}</button>`).join('')}</div>
+  <div class="contact"><strong>Email</strong><input type="date" data-day="mail" value="${today()}" aria-label="Dia do email"><input class="email" type="text" inputmode="email" value="${esc(n.email)}" placeholder="Email(s) contactado(s), separados por ;" aria-label="Email contactado"></div>
+  <div class="contact"><strong></strong>${MAIL.map(x=>`<button class="${x[1]}" data-t="mail" data-r="${x[0]}">${x[0]}</button>`).join('')}</div>
+  <ul>${n.log.map((l,i)=>`<li>${esc(l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''} <button data-del="${i}" aria-label="Apagar registo">×</button></li>`).join('')}</ul>
+  <textarea rows="2" placeholder="Observações">${esc(n.obs)}</textarea>`;
+  b.querySelector('.phone').oninput=e=>{n.phone=e.target.value;save()};
+  b.querySelector('.email').oninput=e=>{n.email=e.target.value;save()};
+  b.querySelector('textarea').oninput=e=>{n.obs=e.target.value;save()};
+  const days=d.days||(d.days={});
+  b.querySelectorAll('[data-day]').forEach(i=>{i.value=days[i.dataset.day]||i.value;i.onchange=()=>days[i.dataset.day]=i.value});
+  b.querySelectorAll('button').forEach(x=>x.onclick=()=>{
+    const day=x.dataset.t?b.querySelector(`[data-day="${x.dataset.t}"]`).value||today():'';
+    if(x.dataset.del!=null)n.log.splice(+x.dataset.del,1);else n.log.push({type:x.dataset.t,result:x.dataset.r,to:x.dataset.t==='mail'?(n.email||'').trim():'',day,when:showDay(day)});
+    save();const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(k=>last(k,'call')||last(k,'mail')).length} de ${dl.length}`;d.querySelectorAll('summary .tag').forEach(t=>t.remove());d.querySelector('.tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c)});
+}
+async function load(f){
+  if(!f)return;$('#msg').textContent='A ler o ficheiro…';
+  try{
+    const doc=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise,pages=[];
+    for(let i=1;i<=doc.numPages;i++){const c=await(await doc.getPage(i)).getTextContent();pages.push(c.items.map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]})))}
+    const r=parseReport(pages);
+    if(!r.clients.length)throw new Error('não encontrei clientes; tem de ser a "Agenda de dívidas de clientes" do PHC');
+    const id='t'+Date.now();S.tabs.push({id,file:f.name,report:r});S.active=id;q='';filter='';save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Os registos de contacto anteriores mantêm-se.`;render();
+  }catch(e){$('#msg').textContent='Não foi possível importar: '+e.message}
+}
+function renderTabs(){
+  $('#tabs').innerHTML=S.tabs.map((x,i)=>`<span class="${x.id===cur().id?'on':''}"><button data-go="${x.id}" title="${esc(x.file)}">${i+1}. Mapa ${esc(x.report.date)}</button><button data-x="${x.id}" aria-label="Fechar separador">×</button></span>`).join('');
+  $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    if(b.dataset.go){S.active=b.dataset.go;store();$('#msg').textContent=''}
+    else{if(!confirm('Fechar este separador? Os registos de contacto mantêm-se.'))return;S.tabs=S.tabs.filter(x=>x.id!==b.dataset.x);if(S.active===b.dataset.x)S.active=S.tabs.at(-1)?.id||'';save()}
+    q='';filter='';render()});
+}
+function sheet(){
+  if(!cur()){$('#sheet').innerHTML='';return}
+  const R=cur().report,note_=c=>S.notes[key(c)]||{},has=c=>{const n=note_(c);return !!(n.log?.length||n.obs||n.email||n.phone)};
+  const all=[...R.clients].sort((a,b)=>a.name.localeCompare(b.name,'pt'));
+  const info=all.filter(has),done=all.filter(c=>c.total>0&&note_(c).log?.length),debt=all.filter(c=>c.total>0),todo=debt.filter(c=>!note_(c).log?.length);
+  const name=c=>`${esc(c.name)}${c.num?' (nº '+esc(c.num)+')':''}`;
+  const tries=(c,t)=>(note_(c).log||[]).filter(l=>l.type===t).sort((a,b)=>dayOf(a).localeCompare(dayOf(b))).map(l=>`<div>${esc(dayOf(l)?showDay(dayOf(l)):l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''}</div>`).join('')||'—';
+  $('#sheet').innerHTML=`<h2>Imper Regas · Registo de contactos a clientes</h2><div>Mapa de ${esc(R.date)} · Impresso em ${showDay(today())} · Contactados ${done.length} de ${debt.length} clientes com dívida</div>
+  <h3>Clientes com informação registada (${info.length})</h3>${info.length?`<table><thead><tr><th>Cliente</th><th class="r">Valor</th><th>Telefone</th><th>Chamadas</th><th>Email contactado</th><th>Envios de email</th><th>Observações</th></tr></thead><tbody>${info.map(c=>{const n=note_(c);return `<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td>${esc(n.phone||c.phone)||'—'}</td><td>${tries(c,'call')}</td><td>${esc(n.email)||'—'}</td><td>${tries(c,'mail')}</td><td>${esc(n.obs)}</td></tr>`}).join('')}</tbody></table>`:'<p>Ainda não há registos.</p>'}
+  <h3>Por contactar (${todo.length})</h3><table><thead><tr><th>Cliente</th><th class="r">Valor</th><th class="r">Maior atraso (dias)</th></tr></thead><tbody>${todo.map(c=>`<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td class="r">${maxLate(c)}</td></tr>`).join('')}</tbody></table>`;
+}
+addEventListener('beforeprint',sheet);
+function down(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
+$('#file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+addEventListener('dragover',e=>{e.preventDefault();$('#drop')?.classList.add('over')});
+addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
+$('#csv').onclick=()=>{if(!cur())return;
+  const cell=v=>{let s=String(v??'');if(/^[=+@-]/.test(s)&&!/^-?\d+(,\d+)?$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const rows=[['Nº','Cliente','Valor em dívida','Telefone','Chamada','Data da chamada','Email contactado','Envio de email','Data do email','Observações']];
+  visible().forEach(c=>{const n=S.notes[key(c)]||{},a=last(c,'call')||{},m=last(c,'mail')||{};rows.push([c.num,c.name,c.total.toFixed(2).replace('.',','),n.phone||c.phone,a.result,a.when,n.email||m.to,m.result,m.when,n.obs])});
+  down('Cobrancas Imper Regas.csv','\ufeff'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv')};
+$('#bkp').onclick=()=>down('Copia cobrancas.json',JSON.stringify(S),'application/json');
+$('#rest').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!d.notes||!(d.report||d.tabs))throw 0;S=fix(d);save();render();$('#msg').textContent='Cópia reposta.'}catch(x){$('#msg').textContent='Este ficheiro não é uma cópia válida.'}e.target.value=''};
+$('#html').onclick=saveHtml;
+addEventListener('click',e=>{if(handle&&!allowed&&!e.target.closest('#html,label,input,select,textarea'))handle.requestPermission({mode:'readwrite'}).then(p=>{if(p==='granted'){allowed=true;status();if(S.saved>fileStamp)write()}}).catch(()=>{})},true);
+status();resume();
+$('#print').onclick=()=>{sheet();print()};
+render();
+</script></body></html>

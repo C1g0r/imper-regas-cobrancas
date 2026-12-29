@@ -1,0 +1,8 @@
+# Nunca enviar dados de clientes
+*.pdf
+*.json
+*.csv
+*.xlsx
+Cobrancas*.html
+Copia*
+node_modules/

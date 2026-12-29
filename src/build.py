@@ -1,0 +1,9 @@
+"""Gera o index.html. Requer: npm i pdfjs-dist@3.11.174 (na pasta src)."""
+import pathlib
+src = pathlib.Path(__file__).parent
+lib = src / 'node_modules/pdfjs-dist/legacy/build'
+safe = lambda p: p.read_text().replace('</script', '<\\/script')
+html = (src / 'app.html').read_text()
+html = html.replace('/*PDFJS*/', safe(lib / 'pdf.min.js')).replace('/*WORKER*/', safe(lib / 'pdf.worker.min.js'))
+html = html.replace('/*PARSER*/', (src / 'parser.js').read_text().split('if(typeof module')[0])
+(src.parent / 'index.html').write_text(html)
