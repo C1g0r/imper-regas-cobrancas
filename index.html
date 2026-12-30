@@ -171,7 +171,12 @@ const note=c=>S.notes[key(c)]||(S.notes[key(c)]={phone:'',email:'',obs:'',log:[]
 const dayOf=l=>l.day||(m=>m?'20'+m[3]+'-'+m[2]+'-'+m[1]:'')(String(l.when).match(/^(\d\d)\/(\d\d)\/(\d\d)/));
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const showDay=d=>d.split('-').reverse().join('/');
-const last=(c,t)=>(S.notes[key(c)]?.log||[]).filter(l=>l.type===t).reduce((a,l)=>!a||dayOf(l)>=dayOf(a)?l:a,null);
+const DAYS=15,SIGN='';
+const age=l=>Math.round((Date.parse(today())-Date.parse(dayOf(l)))/864e5);
+const recent=l=>age(l)<DAYS;
+const OK=['Chamada efetuada com sucesso','Email enviado com sucesso','Carta enviada'];
+const wait=c=>{const a=(S.notes[key(c)]?.log||[]).filter(l=>OK.includes(l.result)&&recent(l)).map(age);return a.length?DAYS-Math.min(...a):0};
+const last=(c,t)=>(S.notes[key(c)]?.log||[]).filter(l=>l.type===t&&recent(l)).reduce((a,l)=>!a||dayOf(l)>=dayOf(a)?l:a,null);
 const CALL=[['Chamada efetuada com sucesso','ok'],['Não atendeu','warn'],['Desligou','bad']],MAIL=[['Email enviado com sucesso','ok'],['Falhou o envio','bad']];
 const contacted=c=>['call','mail','letter'].some(t=>last(c,t));
 const cls=r=>([...CALL,...MAIL,['Carta enviada','ok']].find(x=>x[0]===r)||[,''])[1];
@@ -180,7 +185,7 @@ const maxLate=c=>Math.max(0,...c.docs.map(d=>d.late));
 let q='',filter='',sort='name';
 function visible(){
   let l=cur().report.clients.filter(c=>(c.name+' '+c.num).toLowerCase().includes(q.toLowerCase()));
-  l=l.filter(c=>!filter||(filter==='debt'?c.total>0:filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c):filter==='none'?!contacted(c)&&c.total>0:filter==='letter'?!!last(c,'letter'):filter==='noletter'?!last(c,'letter')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
+  l=l.filter(c=>!filter||(filter==='debt'?c.total>0:filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c):filter==='due'?c.total>0&&!check(c)&&!wait(c):filter==='wait'?c.total>0&&wait(c)>0:filter==='none'?!contacted(c)&&c.total>0:filter==='letter'?!!last(c,'letter'):filter==='noletter'?!last(c,'letter')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
   if(sort==='total')l.sort((a,b)=>b.total-a.total);else if(sort==='late')l.sort((a,b)=>maxLate(b)-maxLate(a));else l.sort((a,b)=>a.name.localeCompare(b.name,'pt'));
   return l;
 }
@@ -192,12 +197,13 @@ function render(){
   $('#app').innerHTML=`<div class="cards"><div class="card">Total não regularizado<b>${eur(sum)}</b><span class="tag ${ok?'ok':'bad'}">${ok?'Confere com o mapa':'Não confere com o mapa'}</span></div>
   <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${debt.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>
   <div class="tools"><input id="q" placeholder="Procurar cliente ou número" value="${esc(q)}">
-  <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['none','Por contactar'],['letter','Carta enviada'],['noletter','Sem carta enviada'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','A verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
+  <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['due','Pode notificar'],['wait','Em contagem (15 dias)'],['none','Por contactar'],['letter','Carta enviada'],['noletter','Sem carta enviada'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','A verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
   <select id="sort">${[['name','Ordem alfabética'],['total','Maior valor'],['late','Maior atraso']].map(([v,t])=>`<option value="${v}" ${v===sort?'selected':''}>${t}</option>`).join('')}</select></div><div id="list"></div>`;
   $('#q').oninput=e=>{q=e.target.value;list()};$('#filter').onchange=e=>{filter=e.target.value;list()};$('#sort').onchange=e=>{sort=e.target.value;list()};
   list();
 }
-function tags(c){return (check(c)?'<span class="tag bad">A verificar</span>':'')+['call','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
+function cycle(c){if(c.total<=0||check(c))return '';const w=wait(c);return w?`<span class="tag warn">Nova notificação em ${w} dia${w>1?'s':''}</span>`:(S.notes[key(c)]?.log?.length?'<span class="tag bad">Pode notificar de novo</span>':'')}
+function tags(c){return cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+['call','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
 function list(){
   const open=new Set([...document.querySelectorAll('details[open]')].map(d=>d.dataset.k));
   const L=visible();
@@ -210,6 +216,7 @@ function body(d,c){
   <div class="scroll"><table><tr><th>Emissão</th><th>Descrição</th><th class="r">Valor</th><th class="r">Idade</th><th>Vencimento</th><th class="r">Atraso</th><th>Vendedor</th></tr>
   ${c.docs.map(x=>`<tr><td>${x.em}</td><td>${esc(x.desc)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.age}</td><td>${x.due}</td><td class="r">${x.late}</td><td>${esc(x.seller)}</td></tr>`).join('')}
   <tr><th colspan="2">Total não regularizado</th><th class="r">${eur(c.total)}</th><th colspan="4"></th></tr></table></div>
+  ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button data-go="mailto">Email simples</button></div>`:''}
   <div class="contact"><strong>Telefone</strong><input class="phone" type="tel" value="${esc(n.phone||c.phone)}" placeholder="Escrever número"></div>
   <div class="contact"><strong>Chamada</strong><input type="date" data-day="call" value="${today()}" aria-label="Dia da chamada">${CALL.map(x=>`<button class="${x[1]}" data-t="call" data-r="${x[0]}">${x[0]}</button>`).join('')}</div>
   <div class="contact"><strong>Email</strong><input type="date" data-day="mail" value="${today()}" aria-label="Dia do email"><input class="email" type="text" inputmode="email" value="${esc(n.email)}" placeholder="Email(s) contactado(s), separados por ;" aria-label="Email contactado"></div>
@@ -223,18 +230,58 @@ function body(d,c){
   const days=d.days||(d.days={});
   b.querySelectorAll('[data-day]').forEach(i=>{if(!(i.dataset.day==='letter'&&last(c,'letter')))i.value=days[i.dataset.day]||i.value;
     i.onchange=()=>{days[i.dataset.day]=i.value;const l=i.dataset.day==='letter'&&last(c,'letter');if(l&&i.value){l.day=i.value;l.when=showDay(i.value);save();refresh(d,c)}}});
-  b.querySelectorAll('button').forEach(x=>x.onclick=()=>{
+  b.querySelectorAll('[data-go]').forEach(x=>x.onclick=()=>notify(c,x.dataset.go));
+  b.querySelectorAll('button:not([data-go])').forEach(x=>x.onclick=()=>{
     const day=x.dataset.t?b.querySelector(`[data-day="${x.dataset.t}"]`).value||today():'';
     if(x.dataset.del!=null)n.log.splice(+x.dataset.del,1);else n.log.push({type:x.dataset.t,result:x.dataset.r,to:x.dataset.t==='mail'?(n.email||'').trim():'',day,when:showDay(day)});
     save();refresh(d,c)});
   b.querySelector('.letter').onchange=e=>{
-    n.log=n.log.filter(l=>l.type!=='letter');
+    n.log=n.log.filter(l=>!(l.type==='letter'&&recent(l)));
     if(e.target.checked){const day=b.querySelector('[data-day="letter"]').value||today();n.log.push({type:'letter',result:'Carta enviada',day,when:showDay(day)})}
     save();refresh(d,c)};
 }
 function refresh(d,c){
   const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
   d.querySelectorAll('summary .tag').forEach(x=>x.remove());d.querySelector('.tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c);
+}
+const SUBJECT='Regularização de valores em dívida';
+const TEXT=['Envio em anexo o extrato de faturas pendentes','Caso já tenha efetuado o pagamento, por favor, ignore esta mensagem e envie-nos o comprovativo. Para qualquer questão, estamos ao dispor.','Agradecemos a sua atenção','Sem outro assunto de momento,\nsubscrevo-me com os melhores cumprimentos.','Atentamente,'];
+const b64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)};
+const utf=s=>b64(new TextEncoder().encode(s));
+const wrap=s=>s.replace(/.{76}/g,'$&\r\n');
+function extract(c){
+  const clean=s=>String(s).replace(/[\u00a0\u202f]/g,' ').replace(/€/g,'\x80').replace(/[^\x20-\xff]/g,'?').replace(/[\\()]/g,'\\$&');
+  const rows=c.docs.map(d=>d.em.padEnd(12)+d.desc.slice(0,28).padEnd(29)+d.due.padEnd(12)+String(d.late).padStart(6)+eur(d.val).padStart(15));
+  const head=['Imper Regas - Extrato de faturas pendentes','',c.name+(c.num?' (nº '+c.num+')':''),'Situação em '+cur().report.date,'','Emissão     Documento                    Vencimento  Atraso          Valor','-'.repeat(74)];
+  const all=[...rows,'-'.repeat(74),'Total em dívida'.padEnd(59)+eur(c.total).padStart(15)],pages=[];
+  for(let i=0;i<all.length;i+=45)pages.push([...head,...all.slice(i,i+45)]);
+  const obj=['<</Type/Catalog/Pages 2 0 R>>','',"<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"],kids=[];
+  pages.forEach(p=>{const s='BT /F1 10 Tf 14 TL 50 790 Td '+p.map(l=>'('+clean(l)+') Tj T*').join(' ')+' ET';
+    kids.push(obj.length+1+' 0 R');obj.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${obj.length+2} 0 R>>`,`<</Length ${s.length}>>\nstream\n${s}\nendstream`)});
+  obj[1]=`<</Type/Pages/Kids[${kids.join(' ')}]/Count ${kids.length}>>`;
+  let out='%PDF-1.4\n';const off=obj.map((o,i)=>{const at=out.length;out+=`${i+1} 0 obj\n${o}\nendobj\n`;return at});
+  const x=out.length;out+=`xref\n0 ${obj.length+1}\n0000000000 65535 f \n`+off.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<</Size ${obj.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+  return Uint8Array.from(out,ch=>ch.charCodeAt(0));
+}
+function eml(c,to){
+  const html='<html><body style="font-family:Arial,sans-serif;font-size:11pt;color:#222">'+TEXT.map(p=>'<p>'+esc(p).replace(/\n/g,'<br>')+'</p>').join('')+(SIGN.length>100?'<img src="cid:assinatura" width="508" height="201" alt="Imper Regas">':'')+'</body></html>';
+  const part=(b,head,data)=>`--${b}\r\n${head.join('\r\n')}\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(data)}\r\n`;
+  return ['X-Unsent: 1','To: '+to.join(', '),`Subject: =?utf-8?B?${utf(SUBJECT)}?=`,'MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="m"','','--m','Content-Type: multipart/related; boundary="r"','',
+    part('r',['Content-Type: text/html; charset=utf-8'],utf(html))+(SIGN.length>100?part('r',['Content-Type: image/jpeg; name="assinatura.jpg"','Content-ID: <assinatura>','Content-Disposition: inline'],SIGN):'')+'--r--',
+    part('m',['Content-Type: application/pdf; name="extrato.pdf"','Content-Disposition: attachment; filename="extrato.pdf"'],b64(extract(c)))+'--m--',''].join('\r\n');
+}
+function notify(c,how){
+  const n=note(c),w=wait(c),say=m=>{$('#msg').textContent=m;alert(m)};
+  if(w&&!confirm(`Este cliente foi notificado há menos de ${DAYS} dias (faltam ${w}). Quer notificar na mesma?`))return;
+  if(how==='wa'){
+    let tel=String(n.phone||c.phone||'').replace(/\D/g,'').replace(/^00/,'');if(tel.length===9)tel='351'+tel;
+    if(tel.length<11)return say('Escreva primeiro o telemóvel do cliente no campo "Telefone".');
+    location.href=`whatsapp://send?phone=${tel}&text=${encodeURIComponent('Bom dia, contactamos da Imper Regas sobre a regularização de valores em dívida ('+eur(c.total)+').')}`;return;
+  }
+  const to=String(n.email||'').split(/[;,\s]+/).filter(e=>/^[^@<>"]+@[^@<>"]+\.[^@<>"]+$/.test(e));
+  if(!to.length)return say('Escreva primeiro o email do cliente no campo "Email".');
+  if(how==='mailto')location.href=`mailto:${to.map(encodeURIComponent).join(',').replace(/%40/g,'@')}?subject=${encodeURIComponent(SUBJECT)}&body=${encodeURIComponent(TEXT.filter(x=>!x.startsWith('Envio em anexo')).join('\r\n\r\n'))}`;
+  else{down('Email '+c.name.replace(/[^\p{L}\p{N} _.-]/gu,'').trim()+'.eml',eml(c,to),'message/rfc822');$('#msg').textContent='Email preparado. Abra o ficheiro descarregado, confirme, envie e registe o resultado.'}
 }
 async function load(f){
   if(!f)return;$('#msg').textContent='A ler o ficheiro…';
@@ -243,7 +290,7 @@ async function load(f){
     for(let i=1;i<=doc.numPages;i++){const c=await(await doc.getPage(i)).getTextContent();pages.push(c.items.map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]})))}
     const r=parseReport(pages);
     if(!r.clients.length)throw new Error('não encontrei clientes; tem de ser a "Agenda de dívidas de clientes" do PHC');
-    const id='t'+Date.now();S.tabs.push({id,file:f.name,report:r});S.active=id;q='';filter='';save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Os registos de contacto anteriores mantêm-se.`;render();
+    const id='t'+Date.now();S.tabs.push({id,file:f.name,report:r});S.active=id;q='';filter='';save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!check(c)&&!wait(c)).length}.`;render();
   }catch(e){$('#msg').textContent='Não foi possível importar: '+e.message}
 }
 function renderTabs(){
@@ -257,11 +304,11 @@ function sheet(){
   if(!cur()){$('#sheet').innerHTML='';return}
   const R=cur().report,note_=c=>S.notes[key(c)]||{},has=c=>{const n=note_(c);return !!(n.log?.length||n.obs||n.email||n.phone)};
   const all=[...R.clients].sort((a,b)=>a.name.localeCompare(b.name,'pt'));
-  const info=all.filter(has),done=all.filter(c=>c.total>0&&note_(c).log?.length),debt=all.filter(c=>c.total>0),todo=debt.filter(c=>!note_(c).log?.length);
+  const info=all.filter(has),done=all.filter(c=>c.total>0&&contacted(c)),debt=all.filter(c=>c.total>0),todo=debt.filter(c=>!contacted(c));
   const name=c=>`${esc(c.name)}${c.num?' (nº '+esc(c.num)+')':''}`;
   const tries=(c,t)=>(note_(c).log||[]).filter(l=>l.type===t).sort((a,b)=>dayOf(a).localeCompare(dayOf(b))).map(l=>`<div>${esc(dayOf(l)?showDay(dayOf(l)):l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''}</div>`).join('')||'—';
   $('#sheet').innerHTML=`<h2>Imper Regas · Registo de contactos a clientes</h2><div>Mapa de ${esc(R.date)} · Impresso em ${showDay(today())} · Contactados ${done.length} de ${debt.length} clientes com dívida</div>
-  <h3>Clientes com informação registada (${info.length})</h3>${info.length?`<table><thead><tr><th>Cliente</th><th class="r">Valor</th><th>Telefone</th><th>Chamadas</th><th>Email contactado</th><th>Envios de email</th><th>Carta</th><th>Observações</th></tr></thead><tbody>${info.map(c=>{const n=note_(c);return `<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td>${esc(n.phone||c.phone)||'—'}</td><td>${tries(c,'call')}</td><td>${esc(n.email)||'—'}</td><td>${tries(c,'mail')}</td><td>${tries(c,'letter')}</td><td>${esc(n.obs)}</td></tr>`}).join('')}</tbody></table>`:'<p>Ainda não há registos.</p>'}
+  <h3>Clientes com informação registada (${info.length})</h3>${info.length?`<table><thead><tr><th>Cliente</th><th class="r">Valor</th><th>Telefone</th><th>Chamadas</th><th>Email contactado</th><th>Envios de email</th><th>Carta</th><th>Observações</th><th>Nova notificação</th></tr></thead><tbody>${info.map(c=>{const n=note_(c);return `<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td>${esc(n.phone||c.phone)||'—'}</td><td>${tries(c,'call')}</td><td>${esc(n.email)||'—'}</td><td>${tries(c,'mail')}</td><td>${tries(c,'letter')}</td><td>${esc(n.obs)}</td><td>${c.total<=0?'—':wait(c)?'Em '+wait(c)+' dias':'Já pode'}</td></tr>`}).join('')}</tbody></table>`:'<p>Ainda não há registos.</p>'}
   <h3>Por contactar (${todo.length})</h3><table><thead><tr><th>Cliente</th><th class="r">Valor</th><th class="r">Maior atraso (dias)</th></tr></thead><tbody>${todo.map(c=>`<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td class="r">${maxLate(c)}</td></tr>`).join('')}</tbody></table>`;
 }
 addEventListener('beforeprint',sheet);
