@@ -7,3 +7,5 @@ Cobrancas*.html
 Copia*
 node_modules/
 src/assinatura.jpg
+src/modelo.json
+src/seed.json

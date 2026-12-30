@@ -9,4 +9,8 @@ html = html.replace('/*PARSER*/', (src / 'parser.js').read_text().split('if(type
 import base64
 sig = src / 'assinatura.jpg'
 html = html.replace('/*SIGN*/', base64.b64encode(sig.read_bytes()).decode() if sig.exists() else '')
+opt = lambda n: (src / n).read_text().replace('</', '<\\/') if (src / n).exists() else 'null'
+html = html.replace('/*FICHAS*/', (src / 'fichas.js').read_text().split('if(typeof module')[0])
+html = html.replace('/*CARTA*/', (src / 'carta.js').read_text())
+html = html.replace('/*SEED*/null', opt('seed.json')).replace('/*MODELO*/null', opt('modelo.json'))
 (src.parent / 'index.html').write_text(html)
