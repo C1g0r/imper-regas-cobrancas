@@ -47,7 +47,8 @@ header,main{display:none}body{background:#fff;color:#000;font-size:11px}#sheet{d
 <label>Mapa de dívidas (PDF)<input id="file" type="file" accept=".pdf" hidden></label>
 <label>Recuperar exportação (Excel, PDF ou cópia)<input id="rest" type="file" accept=".xlsx,.pdf,.json" hidden></label></div></details>
 <details class="menu"><summary>Clientes ▾</summary><div>
-<label>Atualizar ficha de clientes (lista PHC)<input id="upd" type="file" accept=".pdf,.txt" hidden></label>
+<label>Atualizar ficha de clientes (lista PHC ou Excel)<input id="upd" type="file" accept=".pdf,.txt,.xlsx" hidden></label>
+<button id="expcli">Exportar clientes (Excel)</button>
 <button id="fichas">Ver e editar fichas</button></div></details>
 <details class="menu"><summary>Exportar ▾</summary><div>
 <button id="xls">Excel (.xlsx)</button><button id="pdf">PDF</button><button id="bkp">Cópia completa (.json)</button><button id="print">Imprimir</button></div></details>
@@ -257,7 +258,7 @@ function editFicha(id,f,done){
 }
 function fichasList(){
   const d=$('#dlg');
-  d.innerHTML=`<h3>Fichas de clientes</h3><input id="fq" placeholder="Procurar por nome ou número" style="width:100%"><div class="lst"></div><div class="row"><label class="btn">Atualizar ficha de clientes<input id="fl" type="file" accept=".pdf,.txt" hidden></label><button data-new>Novo cliente</button><button data-close>Fechar</button></div>`;
+  d.innerHTML=`<h3>Fichas de clientes</h3><input id="fq" placeholder="Procurar por nome ou número" style="width:100%"><div class="lst"></div><div class="row"><label class="btn">Atualizar ficha de clientes<input id="fl" type="file" accept=".pdf,.txt,.xlsx" hidden></label><button data-new>Novo cliente</button><button data-close>Fechar</button></div>`;
   const show=()=>{
     const q=norm($('#fq').value),F=saved(),have=new Set(Object.values(F).map(f=>norm(f.nome)));
     const all=[...Object.entries(F),...lista().filter(r=>!have.has(norm(r[0]))).map(r=>[norm(r[0]),toFicha(r)])];
@@ -318,6 +319,7 @@ addEventListener('dragover',e=>{e.preventDefault();$('#drop')?.classList.add('ov
 addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)task({files:[f]},/\.pdf$/i.test(f.name)?openMap:recover)});
 const stamp=()=>'Cobrancas Imper Regas '+today();
 const needMap=fn=>()=>{if(!cur()){$('#msg').textContent='Importe primeiro um mapa de dívidas.';return}fn()};
+$('#expcli').onclick=()=>down('Fichas de clientes '+today()+'.xlsx',clientsXlsx(),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 $('#xls').onclick=needMap(()=>down(stamp()+'.xlsx',xlsx(),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
 $('#pdf').onclick=needMap(()=>down(stamp()+'.pdf',reportPdf(),'application/pdf'));
 $('#bkp').onclick=()=>down('Copia cobrancas.json',JSON.stringify(S),'application/json');
