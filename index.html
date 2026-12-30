@@ -15,7 +15,9 @@ main{max-width:1100px;margin:auto;padding:16px}
 .tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.tools input{flex:1;min-width:180px}
 details{background:#fff;border:1px solid #dce4ec;border-radius:10px;margin-bottom:8px}
 summary{cursor:pointer;padding:11px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-summary .n{font-weight:600;margin-right:auto}.tot{font-weight:700;font-variant-numeric:tabular-nums;min-width:100px;text-align:right}
+.n{font-weight:600;margin-right:auto}.cli{display:flex;gap:10px;flex-wrap:wrap;align-items:center;width:100%;text-align:left;padding:11px 14px;margin-bottom:8px;border-color:#dce4ec;border-radius:10px}.cli:hover{background:#e8edf2}
+#cli{width:min(1000px,96vw)}.head{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:2px solid #12395f;padding-bottom:10px;font-size:15px}#cli .body{padding:0}.cmsg{margin:8px 0}.cmsg:empty{display:none}
+.confirm{border:2px solid #e8861c;background:#fff6e8;border-radius:10px;padding:10px 12px;margin:10px 0}#start{width:min(520px,94vw);border-top:8px solid #e8861c}.tot{font-weight:700;font-variant-numeric:tabular-nums;min-width:100px;text-align:right}
 .tag{font-size:12px;border-radius:20px;padding:2px 9px;background:#e8edf2}
 .ok{background:#cdeed6}.warn{background:#ffeeb0}.bad{background:#ffd0d0}
 .body{padding:0 14px 14px}.scroll{overflow-x:auto}
@@ -57,7 +59,9 @@ header,main{display:none}body{background:#fff;color:#000;font-size:11px}#sheet{d
 <button id="html">Ativar gravação automática</button></header>
 <main><p id="msg" role="status"></p><nav id="tabs"></nav><div id="app"></div></main>
 <div id="sheet"></div>
+<dialog id="cli"></dialog>
 <dialog id="dlg"></dialog>
+<dialog id="start"><h3>⚠️ Verificar se o mapa está atualizado ao momento</h3><p>Requer atualização constante: podem ter sido emitidos recibos.</p><p class="muted" id="mapdate"></p><div class="row"><button id="go">Continuar mesmo assim</button><button id="upnow" class="primary">Atualizar documento agora</button></div></dialog>
 <script type="application/json" id="dados">null</script>
 <script>/**
  * @licstart The following is the entire license notice for the
@@ -213,6 +217,8 @@ function merge(d){
     const got=new Set(m.log.map(sig));m.log.push(...(n.log||[]).filter(l=>!got.has(sig(l))));
   }
   S.levels={...(d.levels||{}),...(S.levels||{})};
+  if(!S.deadline&&d.deadline)S.deadline=d.deadline;
+  for(const [k,n] of Object.entries(d.notes))if(n.await&&!S.notes[k].await)S.notes[k].await=n.await;
   const F=S.fichas||(S.fichas={});
   for(const [k,f] of Object.entries(d.fichas||{})){const own=F[k]||(F[k]={});for(const [a,v] of Object.entries(f))if(!own[a])own[a]=v}
   if(d.lista&&!S.lista)S.lista=d.lista;
@@ -294,8 +300,8 @@ async function recover(f){
 const HEAD=['Nº','Cliente','Valor em dívida','Telefone','Chamadas','Email contactado','Envios de email','Carta','Nova notificação','Observações'];
 function rowsOf(){
   return [...cur().report.clients].sort((a,b)=>a.name.localeCompare(b.name,'pt')).map(c=>{
-    const n=S.notes[key(c)]||{},tries=t=>(n.log||[]).filter(l=>l.type===t).map(l=>`${l.when} ${l.result}`).join(' | ');
-    return [c.num,c.name,c.total,phoneOf(c),tries('call'),mailOf(c),tries('mail'),tries('letter'),c.total<=0?'':wait(c)?`Em ${wait(c)} dias`:'Já pode',n.obs||''];
+    const n=S.notes[key(c)]||{},tries=(...t)=>(n.log||[]).filter(l=>t.includes(l.type)).map(l=>`${l.when} ${l.result}`).join(' | ');
+    return [c.num,c.name,c.total,phoneOf(c),tries('call','wa'),mailOf(c),tries('mail'),tries('letter'),c.total<=0?'':wait(c)?`Em ${wait(c)} dias`:'Já pode',n.obs||''];
   });
 }
 function makeXlsx(sheets){
@@ -361,22 +367,28 @@ function promiseTag(c){
 // Nível seguinte: 1 + número de dias diferentes em que já seguiu um aviso escrito.
 const autoLevel=c=>Math.min(3,1+new Set((S.notes[key(c)]?.log||[]).filter(l=>['Email enviado com sucesso','Carta enviada'].includes(l.result)).map(dayOf)).size);
 const levelOf=c=>S.levels?.[key(c)]||autoLevel(c);
-const LEVELS={1:['',''],2:['2.º aviso - ','Voltamos ao seu contacto por continuarem por regularizar os valores já comunicados.'],3:['Aviso final - ','Apesar dos avisos anteriores, os valores continuam por regularizar. Solicitamos o pagamento no prazo de 8 dias ou o contacto connosco para acordar uma solução.']};
+const LEVELS={1:['',''],2:['2.º aviso - ','Voltamos ao seu contacto por continuarem por regularizar os valores já comunicados.'],3:['Aviso final - ','']};
+const addDays=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
+// Data limite do aviso final: a escolhida (ou 08/01/2027); se já passou, hoje + 8 dias.
+const deadline=()=>{const d=S.deadline||'2027-01-08';return d>today()?d:addDays(today(),8)};
+const longDay=d=>new Date(d+'T12:00:00').toLocaleDateString('pt-PT',{day:'numeric',month:'long'});
+const finalText=()=>['Boa tarde',`Depois de vários contactos e tentativas em que não se conseguiu efetuar a cobrança do saldo pendente, venho informar que se até ao próximo dia ${longDay(deadline())} não se regularizar o saldo pendente a Imper Regas passará a emitir juros à taxa comercial em vigor e recorrerá à via judicial para cobro do respetivo saldo.`,'Envio em anexo o extrato de faturas pendentes','Atentamente,'];
 const subjectOf=c=>LEVELS[levelOf(c)][0]+SUBJECT;
-const textOf=c=>{const extra=LEVELS[levelOf(c)][1];return extra?[extra,...TEXT]:TEXT};
+const textOf=c=>{if(levelOf(c)===3)return finalText();const extra=LEVELS[levelOf(c)][1];return extra?[extra,...TEXT]:TEXT};
 const confirmed=c=>!!S.fichas?.[key(c)]||norm(ficha(c).nome)===norm(c.name);
 function extraRows(c){
   if(!stillOwes(c))return '';
   const p=promiseOf(c)||{};
   return `<div class="contact"><strong>Promessa</strong><input type="date" class="pday" value="${esc(p.day||'')}" aria-label="Data prometida para pagamento"><input type="text" class="pval" inputmode="decimal" value="${esc(p.value||'')}" placeholder="Valor prometido (€)" aria-label="Valor prometido"><span class="muted">apague a data para anular</span></div>
-  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===levelOf(c)?'selected':''}>${t}</option>`).join('')}</select><span class="muted">muda o assunto e o texto do email</span></div>`;
+  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===levelOf(c)?'selected':''}>${t}</option>`).join('')}</select>${levelOf(c)===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}<span class="muted">muda o assunto e o texto do email</span></div>`;
 }
 function bindExtra(d,c,b){
   const n=note(c),day=b.querySelector('.pday'),val=b.querySelector('.pval'),lvl=b.querySelector('.level');
   if(!day)return;
   const set=()=>{n.promise=day.value||val.value?{day:day.value,value:val.value}:null;save()};
   day.onchange=()=>{set();refresh(d,c)};val.oninput=set;
-  lvl.onchange=()=>{(S.levels||(S.levels={}))[key(c)]=+lvl.value;save()};
+  lvl.onchange=()=>{(S.levels||(S.levels={}))[key(c)]=+lvl.value;save();refresh(d,c)};
+  const lim=b.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();refresh(d,c)};
 }
 const orderedTabs=()=>{const iso=t=>t.report.date.split('.').reverse().join('');return [...S.tabs].sort((a,b)=>iso(a).localeCompare(iso(b))||a.id.localeCompare(b.id))};
 function compare(){
@@ -439,7 +451,8 @@ function write(){
 }
 function db(mode,fn){return new Promise((ok,no)=>{const o=indexedDB.open(KEY,1);o.onupgradeneeded=()=>o.result.createObjectStore('h');o.onerror=()=>no(o.error);
   o.onsuccess=()=>{let tx,r;try{tx=o.result.transaction('h',mode);r=fn(tx.objectStore('h'))}catch(e){return no(e)}tx.oncomplete=()=>{o.result.close();ok(r.result)};tx.onerror=tx.onabort=()=>no(tx.error)}})}
-addEventListener('beforeunload',e=>{if(S.saved>fileStamp){e.preventDefault();e.returnValue=''}});
+let leaving=0;
+addEventListener('beforeunload',e=>{if(S.saved>fileStamp&&Date.now()-leaving>2000){e.preventDefault();e.returnValue=''}});
 function page(){const c=SHELL.cloneNode(true);c.querySelector('#dados').textContent=JSON.stringify(S).replace(/</g,'\\u003c');return '<!DOCTYPE html>\n'+c.outerHTML}
 async function saveHtml(){
   const name='Cobrancas Imper Regas.html';
@@ -468,12 +481,12 @@ const showDay=d=>d.split('-').reverse().join('/');
 const DAYS=15,SIGN='';
 const age=l=>Math.round((Date.parse(today())-Date.parse(dayOf(l)))/864e5);
 const recent=l=>age(l)<DAYS;
-const OK=['Chamada efetuada com sucesso','Email enviado com sucesso','Carta enviada'];
+const OK=['Chamada efetuada com sucesso','WhatsApp enviado','Email enviado com sucesso','Carta enviada'];
 const wait=c=>{const a=(S.notes[key(c)]?.log||[]).filter(l=>OK.includes(l.result)&&recent(l)).map(age);return a.length?DAYS-Math.min(...a):0};
 const last=(c,t)=>(S.notes[key(c)]?.log||[]).filter(l=>l.type===t&&recent(l)).reduce((a,l)=>!a||dayOf(l)>=dayOf(a)?l:a,null);
 const CALL=[['Chamada efetuada com sucesso','ok'],['Não atendeu','warn'],['Desligou','bad']],MAIL=[['Email enviado com sucesso','ok'],['Falhou o envio','bad']];
-const contacted=c=>['call','mail','letter'].some(t=>last(c,t));
-const cls=r=>([...CALL,...MAIL,['Carta enviada','ok']].find(x=>x[0]===r)||[,''])[1];
+const contacted=c=>['call','wa','mail','letter'].some(t=>last(c,t));
+const cls=r=>([...CALL,...MAIL,['Carta enviada','ok'],['WhatsApp enviado','ok']].find(x=>x[0]===r)||[,''])[1];
 const check=c=>c.total<0&&(c.printed==null||Math.abs(c.printed-c.total)>.005);
 const maxLate=c=>Math.max(0,...c.docs.map(d=>d.late));
 let q='',filter='',sort='name';
@@ -496,14 +509,55 @@ function render(){
   <select id="sort">${[['name','Ordem alfabética'],['total','Maior valor'],['late','Maior atraso']].map(([v,t])=>`<option value="${v}" ${v===sort?'selected':''}>${t}</option>`).join('')}</select></div><div id="list"></div>`;
   $('#q').oninput=e=>{q=e.target.value;list()};$('#filter').onchange=e=>{filter=e.target.value;list()};$('#sort').onchange=e=>{sort=e.target.value;list()};
   list();
+  if($('#cli').open)paint();
 }
 function cycle(c){if(c.total<=0||check(c))return '';const w=wait(c);return w?`<span class="tag warn">Nova notificação em ${w} dia${w>1?'s':''}</span>`:(S.notes[key(c)]?.log?.length?'<span class="tag bad">Pode notificar de novo</span>':'')}
-function tags(c){return promiseTag(c)+cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+['call','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
+function tags(c){return promiseTag(c)+cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
 function list(){
-  const open=new Set([...document.querySelectorAll('#list details[open]')].map(d=>d.dataset.k));
   const L=visible();
-  $('#list').innerHTML=L.map(c=>`<details data-k="${esc(key(c))}" ${open.has(key(c))?'open':''}><summary><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span></summary><div class="body"></div></details>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
-  document.querySelectorAll('#list details').forEach((d,i)=>{d.ontoggle=()=>d.open&&body(d,L[i]);if(d.open)body(d,L[i])});
+  $('#list').innerHTML=L.map(c=>`<button class="cli" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span></button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
+  document.querySelectorAll('#list .cli').forEach((b,i)=>b.onclick=()=>openClient(L[i]));
+}
+let openKey=null;
+const openOne=()=>cur()?.report.clients.find(c=>key(c)===openKey);
+function openClient(c){
+  const d=$('#cli');openKey=key(c);d.days={};paint();
+  if(!d.open)d.showModal();d.scrollTop=0;
+}
+function paint(){
+  const d=$('#cli'),c=openOne();if(!c)return;
+  d.innerHTML=`<div class="head"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span><button data-close aria-label="Fechar">×</button></div><p class="cmsg" role="status"></p><div class="pend"></div><div class="body"></div><div class="row"><button data-close>Fechar</button></div>`;
+  d.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>d.close());
+  body(d,c);
+}
+function msg(m){$('#msg').textContent=m;const x=$('#cli .cmsg');if(x)x.textContent=m}
+const ASK={wa:['WhatsApp','WhatsApp enviado'],mail:['email','Email enviado com sucesso'],letter:['carta','Carta enviada']};
+// Depois de WhatsApp, email ou carta fica um pedido de confirmação; só a confirmação regista o contacto.
+function pend(d,c){
+  const n=note(c),box=d.querySelector('.pend');
+  box.innerHTML=Object.entries(n.await||{}).map(([t,p])=>`<div class="confirm" data-a="${t}"><strong>Confirmar envio: ${ASK[t][0]}</strong>
+  ${t==='letter'?'<div class="contact"><button class="primary" data-print>Abrir para imprimir</button><button data-save>Descarregar PDF</button></div>':''}
+  <div class="contact"><label>Data do envio <input type="date" value="${esc(p.day)}"></label><button class="primary" data-yes>Sim, ${t==='letter'?'a carta foi enviada':'foi enviado'}</button>${t==='mail'?'<button class="bad" data-fail>Falhou o envio</button>':''}<button data-no>Não registar</button></div></div>`).join('');
+  box.querySelectorAll('.confirm').forEach(x=>{
+    const t=x.dataset.a,p=n.await[t],date=x.querySelector('input');
+    const done=result=>{
+      if(result){const day=date.value||today();n.log.push({type:t,result,to:p.to||'',day,when:showDay(day)});if(d.days)delete d.days[t]}
+      delete n.await[t];save();refresh(d,c)};
+    date.onchange=()=>{p.day=date.value;save()};
+    x.querySelector('[data-yes]').onclick=()=>done(ASK[t][1]);
+    x.querySelector('[data-no]').onclick=()=>done();
+    const fail=x.querySelector('[data-fail]');if(fail)fail.onclick=()=>done('Falhou o envio');
+    const pr=x.querySelector('[data-print]');if(pr)pr.onclick=()=>printLetter(c);
+    const sv=x.querySelector('[data-save]');if(sv)sv.onclick=()=>down(fileName(c)+'.pdf',pdfOf(c),'application/pdf');
+  });
+}
+function ask(c,type,to){
+  const n=note(c);(n.await||(n.await={}))[type]={day:today(),to:to||''};save();
+  const d=$('#cli');if(d.open&&openKey===key(c)){refresh(d,c);d.scrollTop=0}else openClient(c);
+}
+function printLetter(c){
+  const w=window.open(URL.createObjectURL(new Blob([pdfOf(c)],{type:'application/pdf'})),'_blank');
+  if(!w){down(fileName(c)+'.pdf',pdfOf(c),'application/pdf');msg('O navegador não abriu a carta. Foi descarregado o PDF: abra-o e imprima.')}
 }
 function body(d,c){
   const n=note(c),b=d.querySelector('.body');
@@ -511,7 +565,7 @@ function body(d,c){
   <div class="scroll"><table><tr><th>Emissão</th><th>Descrição</th><th class="r">Valor</th><th class="r">Idade</th><th>Vencimento</th><th class="r">Atraso</th><th>Vendedor</th></tr>
   ${c.docs.map(x=>`<tr><td>${x.em}</td><td>${esc(x.desc)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.age}</td><td>${x.due}</td><td class="r">${x.late}</td><td>${esc(x.seller)}</td></tr>`).join('')}
   <tr><th colspan="2">Total não regularizado</th><th class="r">${eur(c.total)}</th><th colspan="4"></th></tr></table></div>
-  ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button data-go="mailto">Email simples</button><button data-go="pdf">Ver PDF</button></div>`:''}
+  ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button data-go="mailto">Email simples</button><button class="primary" data-go="letter">Carta (imprimir)</button></div>`:''}
   <div class="contact"><strong>Cliente</strong><button data-go="ficha">Ficha do cliente</button><span class="tag ${complete(ficha(c))?'ok':'warn'}">${complete(ficha(c))?'Ficha completa':'Falta morada na ficha'}</span>${confirmed(c)?'':'<span class="tag bad">Confirmar se é este cliente</span>'}</div>
   ${extraRows(c)}
   <div class="contact"><strong>Telefone</strong><input class="phone" type="tel" value="${esc(phoneOf(c))}" placeholder="Escrever número"></div>
@@ -521,6 +575,7 @@ function body(d,c){
   <div class="contact"><strong>Carta</strong><input type="date" data-day="letter" value="${last(c,'letter')?dayOf(last(c,'letter')):today()}" aria-label="Dia da carta"><label><input type="checkbox" class="letter" ${last(c,'letter')?'checked':''}> Carta enviada ao cliente</label></div>
   <ul>${n.log.map((l,i)=>`<li>${esc(l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''} <button data-del="${i}" aria-label="Apagar registo">×</button></li>`).join('')}</ul>
   <textarea rows="2" placeholder="Observações">${esc(n.obs)}</textarea>`;
+  pend(d,c);
   b.querySelector('.phone').oninput=e=>{n.phone=e.target.value;save()};
   b.querySelector('.email').oninput=e=>{n.email=e.target.value;save()};
   b.querySelector('textarea').oninput=e=>{n.obs=e.target.value;save()};
@@ -540,7 +595,7 @@ function body(d,c){
 }
 function refresh(d,c){
   const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
-  d.querySelectorAll('summary .tag').forEach(x=>x.remove());d.querySelector('.tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c);
+  d.querySelectorAll('.head .tag').forEach(x=>x.remove());d.querySelector('.head .tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c);
 }
 const SUBJECT='Regularização de valores em dívida';
 const TEXT=['Envio em anexo o extrato de faturas pendentes','Caso já tenha efetuado o pagamento, por favor, ignore esta mensagem e envie-nos o comprovativo. Para qualquer questão, estamos ao dispor.','Agradecemos a sua atenção','Sem outro assunto de momento,\nsubscrevo-me com os melhores cumprimentos.','Atentamente,'];
@@ -572,18 +627,20 @@ function notify(c,how){
   const f=ficha(c);
   if(how!=='ficha'&&(!complete(f)||!confirmed(c)))return editFicha(key(c),f,()=>{render();notify(c,how)});
   if(how==='ficha')return editFicha(key(c),f);
-  if(how==='pdf')return down(fileName(c)+'.pdf',pdfOf(c),'application/pdf');
-  const n=note(c),w=wait(c),say=m=>{$('#msg').textContent=m;alert(m)};
+  const w=wait(c),say=m=>{msg(m);alert(m)};
   if(w&&!confirm(`Este cliente foi notificado há menos de ${DAYS} dias (faltam ${w}). Quer notificar na mesma?`))return;
+  if(how==='letter'){printLetter(c);return ask(c,'letter')}
   if(how==='wa'){
     let tel=String(phoneOf(c)).replace(/\D/g,'').replace(/^00/,'');if(tel.length===9)tel='351'+tel;
     if(tel.length<11)return say('Escreva primeiro o telemóvel do cliente no campo "Telefone".');
-    location.href=`whatsapp://send?phone=${tel}&text=${encodeURIComponent('Bom dia, contactamos da Imper Regas sobre a regularização de valores em dívida ('+eur(c.total)+').')}`;return;
+    leaving=Date.now();location.href=`whatsapp://send?phone=${tel}&text=${encodeURIComponent('Bom dia, contactamos da Imper Regas sobre a regularização de valores em dívida ('+eur(c.total)+').')}`;return ask(c,'wa',tel);
   }
   const to=String(mailOf(c)).split(/[;,\s]+/).filter(e=>/^[^@<>"]+@[^@<>"]+\.[^@<>"]+$/.test(e));
   if(!to.length)return say('Escreva primeiro o email do cliente no campo "Email".');
-  if(how==='mailto')location.href=`mailto:${to.map(encodeURIComponent).join(',').replace(/%40/g,'@')}?subject=${encodeURIComponent(subjectOf(c))}&body=${encodeURIComponent(textOf(c).filter(x=>!x.startsWith('Envio em anexo')).join('\r\n\r\n'))}`;
-  else{down('Email '+fileName(c)+'.eml',eml(c,to),'message/rfc822');$('#msg').textContent='Email preparado. Abra o ficheiro descarregado, confirme, envie e registe o resultado.'}
+  if(how==='mailto'){leaving=Date.now();location.href=`mailto:${to.map(encodeURIComponent).join(',').replace(/%40/g,'@')}?subject=${encodeURIComponent(subjectOf(c))}&body=${encodeURIComponent(textOf(c).filter(x=>!x.startsWith('Envio em anexo')).join('\r\n\r\n'))}`}
+  else down('Email '+fileName(c)+'.eml',eml(c,to),'message/rfc822');
+  ask(c,'mail',to.join('; '));
+  msg(how==='mailto'?'Email aberto. Depois de enviar, confirme aqui em cima.':'Email preparado. Abra o ficheiro descarregado, envie e confirme aqui em cima.');
 }
 const FIELDS=[['num','Número'],['nif','Nº Contribuinte'],['nome','Nome','w'],['morada','Morada','w'],['localidade','Localidade'],['cp','Cód. Postal'],['pais','País'],['telefone','Telefone'],['telemovel','Telemóvel'],['email','e-Mail (separar por ;)','w'],['obs','Observações','w']];
 const lista=()=>[...(S.lista||SEED?.lista||[]),...(S.extra||[])];
@@ -657,7 +714,7 @@ function sheet(){
   const name=c=>`${esc(c.name)}${c.num?' (nº '+esc(c.num)+')':''}`;
   const tries=(c,t)=>(note_(c).log||[]).filter(l=>l.type===t).sort((a,b)=>dayOf(a).localeCompare(dayOf(b))).map(l=>`<div>${esc(dayOf(l)?showDay(dayOf(l)):l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''}</div>`).join('')||'—';
   $('#sheet').innerHTML=`<h2>Imper Regas · Registo de contactos a clientes</h2><div>Mapa de ${esc(R.date)} · Impresso em ${showDay(today())} · Contactados ${done.length} de ${debt.length} clientes com dívida</div>
-  <h3>Clientes com informação registada (${info.length})</h3>${info.length?`<table><thead><tr><th>Cliente</th><th class="r">Valor</th><th>Telefone</th><th>Chamadas</th><th>Email contactado</th><th>Envios de email</th><th>Carta</th><th>Observações</th><th>Nova notificação</th></tr></thead><tbody>${info.map(c=>{const n=note_(c);return `<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td>${esc(phoneOf(c))||'—'}</td><td>${tries(c,'call')}</td><td>${esc(mailOf(c))||'—'}</td><td>${tries(c,'mail')}</td><td>${tries(c,'letter')}</td><td>${esc(n.obs)}</td><td>${c.total<=0?'—':wait(c)?'Em '+wait(c)+' dias':'Já pode'}</td></tr>`}).join('')}</tbody></table>`:'<p>Ainda não há registos.</p>'}
+  <h3>Clientes com informação registada (${info.length})</h3>${info.length?`<table><thead><tr><th>Cliente</th><th class="r">Valor</th><th>Telefone</th><th>Chamadas</th><th>WhatsApp</th><th>Email contactado</th><th>Envios de email</th><th>Carta</th><th>Observações</th><th>Nova notificação</th></tr></thead><tbody>${info.map(c=>{const n=note_(c);return `<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td>${esc(phoneOf(c))||'—'}</td><td>${tries(c,'call')}</td><td>${tries(c,'wa')}</td><td>${esc(mailOf(c))||'—'}</td><td>${tries(c,'mail')}</td><td>${tries(c,'letter')}</td><td>${esc(n.obs)}</td><td>${c.total<=0?'—':wait(c)?'Em '+wait(c)+' dias':'Já pode'}</td></tr>`}).join('')}</tbody></table>`:'<p>Ainda não há registos.</p>'}
   <h3>Por contactar (${todo.length})</h3><table><thead><tr><th>Cliente</th><th class="r">Valor</th><th class="r">Maior atraso (dias)</th></tr></thead><tbody>${todo.map(c=>`<tr><td>${name(c)}</td><td class="r">${eur(c.total)}</td><td class="r">${maxLate(c)}</td></tr>`).join('')}</tbody></table>`;
 }
 addEventListener('beforeprint',sheet);
@@ -670,7 +727,7 @@ async function openMap(f){
   if(fflate.strFromU8(new Uint8Array(await f.arrayBuffer()),true).includes('IRDATA['))return recover(f);
   await load(f);return $('#msg').textContent;
 }
-$('#file').onchange=e=>task(e.target,openMap);
+$('#file').onchange=e=>{$('#start').close();task(e.target,openMap)};
 $('#rest').onchange=e=>task(e.target,recover);
 $('#upd').onchange=e=>task(e.target,updateClients);
 addEventListener('dragover',e=>{e.preventDefault();$('#drop')?.classList.add('over')});
@@ -682,8 +739,14 @@ $('#xls').onclick=needMap(()=>{S.backup=today();save();down(stamp()+'.xlsx',xlsx
 $('#pdf').onclick=needMap(()=>{S.backup=today();save();down(stamp()+'.pdf',reportPdf(),'application/pdf')});
 $('#bkp').onclick=()=>{S.backup=today();save();down('Copia cobrancas.json',JSON.stringify(S),'application/json');render()};
 $('#html').onclick=saveHtml;
-addEventListener('click',e=>{if(handle&&!allowed&&!e.target.closest('#html,label,input,select,textarea'))handle.requestPermission({mode:'readwrite'}).then(p=>{if(p==='granted'){allowed=true;status();if(S.saved>fileStamp)write()}}).catch(()=>{})},true);
+addEventListener('click',e=>{if(handle&&!allowed&&!e.target.closest('#html,#start,label,input,select,textarea'))handle.requestPermission({mode:'readwrite'}).then(p=>{if(p==='granted'){allowed=true;status();if(S.saved>fileStamp)write()}}).catch(()=>{})},true);
 status();resume();
+$('#cli').onclose=()=>{openKey=null;$('#msg').textContent='';render()};
+$('#mapdate').textContent=cur()?'Mapa em uso: '+cur().report.date:'Ainda não há nenhum mapa importado.';
+$('#start').oncancel=e=>e.preventDefault();
+$('#go').onclick=()=>$('#start').close();
+$('#upnow').onclick=()=>$('#file').click();
+$('#start').showModal();
 $('#fichas').onclick=fichasList;
 $('#panel').onclick=panel;
 $('#today').onclick=()=>{if(!cur()){$('#msg').textContent='Importe primeiro um mapa de dívidas.';return}

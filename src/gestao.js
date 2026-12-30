@@ -14,22 +14,28 @@ function promiseTag(c){
 // Nível seguinte: 1 + número de dias diferentes em que já seguiu um aviso escrito.
 const autoLevel=c=>Math.min(3,1+new Set((S.notes[key(c)]?.log||[]).filter(l=>['Email enviado com sucesso','Carta enviada'].includes(l.result)).map(dayOf)).size);
 const levelOf=c=>S.levels?.[key(c)]||autoLevel(c);
-const LEVELS={1:['',''],2:['2.º aviso - ','Voltamos ao seu contacto por continuarem por regularizar os valores já comunicados.'],3:['Aviso final - ','Apesar dos avisos anteriores, os valores continuam por regularizar. Solicitamos o pagamento no prazo de 8 dias ou o contacto connosco para acordar uma solução.']};
+const LEVELS={1:['',''],2:['2.º aviso - ','Voltamos ao seu contacto por continuarem por regularizar os valores já comunicados.'],3:['Aviso final - ','']};
+const addDays=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
+// Data limite do aviso final: a escolhida (ou 08/01/2027); se já passou, hoje + 8 dias.
+const deadline=()=>{const d=S.deadline||'2027-01-08';return d>today()?d:addDays(today(),8)};
+const longDay=d=>new Date(d+'T12:00:00').toLocaleDateString('pt-PT',{day:'numeric',month:'long'});
+const finalText=()=>['Boa tarde',`Depois de vários contactos e tentativas em que não se conseguiu efetuar a cobrança do saldo pendente, venho informar que se até ao próximo dia ${longDay(deadline())} não se regularizar o saldo pendente a Imper Regas passará a emitir juros à taxa comercial em vigor e recorrerá à via judicial para cobro do respetivo saldo.`,'Envio em anexo o extrato de faturas pendentes','Atentamente,'];
 const subjectOf=c=>LEVELS[levelOf(c)][0]+SUBJECT;
-const textOf=c=>{const extra=LEVELS[levelOf(c)][1];return extra?[extra,...TEXT]:TEXT};
+const textOf=c=>{if(levelOf(c)===3)return finalText();const extra=LEVELS[levelOf(c)][1];return extra?[extra,...TEXT]:TEXT};
 const confirmed=c=>!!S.fichas?.[key(c)]||norm(ficha(c).nome)===norm(c.name);
 function extraRows(c){
   if(!stillOwes(c))return '';
   const p=promiseOf(c)||{};
   return `<div class="contact"><strong>Promessa</strong><input type="date" class="pday" value="${esc(p.day||'')}" aria-label="Data prometida para pagamento"><input type="text" class="pval" inputmode="decimal" value="${esc(p.value||'')}" placeholder="Valor prometido (€)" aria-label="Valor prometido"><span class="muted">apague a data para anular</span></div>
-  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===levelOf(c)?'selected':''}>${t}</option>`).join('')}</select><span class="muted">muda o assunto e o texto do email</span></div>`;
+  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===levelOf(c)?'selected':''}>${t}</option>`).join('')}</select>${levelOf(c)===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}<span class="muted">muda o assunto e o texto do email</span></div>`;
 }
 function bindExtra(d,c,b){
   const n=note(c),day=b.querySelector('.pday'),val=b.querySelector('.pval'),lvl=b.querySelector('.level');
   if(!day)return;
   const set=()=>{n.promise=day.value||val.value?{day:day.value,value:val.value}:null;save()};
   day.onchange=()=>{set();refresh(d,c)};val.oninput=set;
-  lvl.onchange=()=>{(S.levels||(S.levels={}))[key(c)]=+lvl.value;save()};
+  lvl.onchange=()=>{(S.levels||(S.levels={}))[key(c)]=+lvl.value;save();refresh(d,c)};
+  const lim=b.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();refresh(d,c)};
 }
 const orderedTabs=()=>{const iso=t=>t.report.date.split('.').reverse().join('');return [...S.tabs].sort((a,b)=>iso(a).localeCompare(iso(b))||a.id.localeCompare(b.id))};
 function compare(){

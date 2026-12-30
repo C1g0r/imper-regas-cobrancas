@@ -14,6 +14,8 @@ function merge(d){
     const got=new Set(m.log.map(sig));m.log.push(...(n.log||[]).filter(l=>!got.has(sig(l))));
   }
   S.levels={...(d.levels||{}),...(S.levels||{})};
+  if(!S.deadline&&d.deadline)S.deadline=d.deadline;
+  for(const [k,n] of Object.entries(d.notes))if(n.await&&!S.notes[k].await)S.notes[k].await=n.await;
   const F=S.fichas||(S.fichas={});
   for(const [k,f] of Object.entries(d.fichas||{})){const own=F[k]||(F[k]={});for(const [a,v] of Object.entries(f))if(!own[a])own[a]=v}
   if(d.lista&&!S.lista)S.lista=d.lista;
@@ -95,8 +97,8 @@ async function recover(f){
 const HEAD=['Nº','Cliente','Valor em dívida','Telefone','Chamadas','Email contactado','Envios de email','Carta','Nova notificação','Observações'];
 function rowsOf(){
   return [...cur().report.clients].sort((a,b)=>a.name.localeCompare(b.name,'pt')).map(c=>{
-    const n=S.notes[key(c)]||{},tries=t=>(n.log||[]).filter(l=>l.type===t).map(l=>`${l.when} ${l.result}`).join(' | ');
-    return [c.num,c.name,c.total,phoneOf(c),tries('call'),mailOf(c),tries('mail'),tries('letter'),c.total<=0?'':wait(c)?`Em ${wait(c)} dias`:'Já pode',n.obs||''];
+    const n=S.notes[key(c)]||{},tries=(...t)=>(n.log||[]).filter(l=>t.includes(l.type)).map(l=>`${l.when} ${l.result}`).join(' | ');
+    return [c.num,c.name,c.total,phoneOf(c),tries('call','wa'),mailOf(c),tries('mail'),tries('letter'),c.total<=0?'':wait(c)?`Em ${wait(c)} dias`:'Já pode',n.obs||''];
   });
 }
 function makeXlsx(sheets){
