@@ -10,8 +10,10 @@ function merge(d){
   for(const [k,n] of Object.entries(d.notes)){
     const m=S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]});
     for(const f of ['phone','email','obs'])if(!m[f])m[f]=n[f]||'';
+    if(!m.promise&&n.promise)m.promise=n.promise;
     const got=new Set(m.log.map(sig));m.log.push(...(n.log||[]).filter(l=>!got.has(sig(l))));
   }
+  S.levels={...(d.levels||{}),...(S.levels||{})};
   const F=S.fichas||(S.fichas={});
   for(const [k,f] of Object.entries(d.fichas||{})){const own=F[k]||(F[k]={});for(const [a,v] of Object.entries(f))if(!own[a])own[a]=v}
   if(d.lista&&!S.lista)S.lista=d.lista;

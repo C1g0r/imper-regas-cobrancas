@@ -5,6 +5,7 @@ lib = src / 'node_modules/pdfjs-dist/legacy/build'
 safe = lambda p: p.read_text().replace('</script', '<\\/script')
 html = (src / 'app.html').read_text()
 html = html.replace('/*PDFJS*/', safe(lib / 'pdf.min.js') + '\n;' + safe(src / 'node_modules/fflate/umd/index.js')).replace('/*WORKER*/', safe(lib / 'pdf.worker.min.js'))
+html = html.replace('/*GESTAO*/', (src / 'gestao.js').read_text())
 html = html.replace('/*TROCAS*/', (src / 'trocas.js').read_text())
 html = html.replace('/*PARSER*/', (src / 'parser.js').read_text().split('if(typeof module')[0])
 import base64
