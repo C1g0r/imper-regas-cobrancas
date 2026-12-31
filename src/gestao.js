@@ -1,16 +1,9 @@
-// Agenda, promessas, níveis de aviso, comparação de mapas e painel.
+// Agenda, níveis de aviso, comparação de mapas e painel.
 const sum=a=>a.reduce((s,v)=>s+v,0);
 const stillOwes=c=>c.total>0&&!check(c);
-const promiseOf=c=>S.notes[key(c)]?.promise;
-const broken=c=>{const p=promiseOf(c);return !!(p?.day&&p.day<today()&&stillOwes(c))};
-const pending=c=>{const p=promiseOf(c);return !!(p?.day&&p.day>=today()&&stillOwes(c))};
 const triedToday=c=>(S.notes[key(c)]?.log||[]).some(l=>dayOf(l)===today());
-const inAgenda=c=>stillOwes(c)&&!triedToday(c)&&!pending(c)&&(broken(c)||!wait(c));
-const agendaSort=(a,b)=>broken(b)-broken(a)||b.total-a.total||maxLate(b)-maxLate(a);
-function promiseTag(c){
-  const p=promiseOf(c);if(!p?.day||!stillOwes(c))return '';
-  return broken(c)?`<span class="tag bad">Promessa falhada (${showDay(p.day)})</span>`:`<span class="tag ok">Prometeu pagar até ${showDay(p.day)}</span>`;
-}
+const inAgenda=c=>stillOwes(c)&&!triedToday(c)&&!wait(c);
+const agendaSort=(a,b)=>b.total-a.total||maxLate(b)-maxLate(a);
 // Nível seguinte: 1 + número de dias diferentes em que já seguiu um aviso escrito.
 const autoLevel=c=>Math.min(3,1+new Set((S.notes[key(c)]?.log||[]).filter(l=>['Email enviado com sucesso','Carta enviada'].includes(l.result)).map(dayOf)).size);
 const levelOf=c=>S.levels?.[key(c)]||autoLevel(c);
@@ -25,15 +18,11 @@ const textOf=c=>{if(levelOf(c)===3)return finalText();const extra=LEVELS[levelOf
 const confirmed=c=>!!S.fichas?.[key(c)]||norm(ficha(c).nome)===norm(c.name);
 function extraRows(c){
   if(!stillOwes(c))return '';
-  const p=promiseOf(c)||{};
-  return `<div class="contact"><strong>Promessa</strong><input type="date" class="pday" value="${esc(p.day||'')}" aria-label="Data prometida para pagamento"><input type="text" class="pval" inputmode="decimal" value="${esc(p.value||'')}" placeholder="Valor prometido (€)" aria-label="Valor prometido"><span class="muted">apague a data para anular</span></div>
-  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===levelOf(c)?'selected':''}>${t}</option>`).join('')}</select>${levelOf(c)===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}<span class="muted">muda o assunto e o texto do email</span></div>`;
+  return `<div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===levelOf(c)?'selected':''}>${t}</option>`).join('')}</select>${levelOf(c)===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}<span class="muted">muda o assunto e o texto do email</span></div>`;
 }
 function bindExtra(d,c,b){
-  const n=note(c),day=b.querySelector('.pday'),val=b.querySelector('.pval'),lvl=b.querySelector('.level');
-  if(!day)return;
-  const set=()=>{n.promise=day.value||val.value?{day:day.value,value:val.value}:null;save()};
-  day.onchange=()=>{set();refresh(d,c)};val.oninput=set;
+  const lvl=b.querySelector('.level');
+  if(!lvl)return;
   lvl.onchange=()=>{(S.levels||(S.levels={}))[key(c)]=+lvl.value;save();refresh(d,c)};
   const lim=b.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();refresh(d,c)};
 }
@@ -105,7 +94,7 @@ function panel(){
   const table=rows=>rows.length?`<div class="scroll"><table>${rows.sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<tr><td>${esc(n)}</td><td class="r">${eur(v)}</td></tr>`).join('')}</table></div>`:'<p class="muted">Nenhum.</p>';
   const cmp=compare();
   $('#dlg').innerHTML=`<h3>Painel · mapa de ${esc(cur().report.date)}</h3>
-  <p>${debt.length} clientes com dívida · <b>${eur(all)}</b> · agenda de hoje: <b>${debt.filter(inAgenda).length}</b> · promessas falhadas: <b>${debt.filter(broken).length}</b></p>
+  <p>${debt.length} clientes com dívida · <b>${eur(all)}</b> · agenda de hoje: <b>${debt.filter(inAgenda).length}</b></p>
   <h4>Novo incumprimento neste mapa</h4>${cmp?((cur().novos||[]).some(x=>!x.old)?newRows(cur().novos.filter(x=>!x.old)):'<p class="muted">Nenhum cliente novo.</p>'):'<p class="muted">É preciso um mapa anterior para saber o que venceu entretanto.</p>'}
   <h4>Dívida por atraso</h4>${bands.map(([t,v])=>`<div class="band"><span>${t}</span><i style="width:${Math.max(0,v)/max*45}%"></i><b>${eur(v)}</b></div>`).join('')}
   <h4>10 maiores devedores</h4>${table(debt.map(c=>[c.name,c.total]).sort((a,b)=>b[1]-a[1]).slice(0,10))}

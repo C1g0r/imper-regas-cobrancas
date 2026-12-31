@@ -154,7 +154,7 @@ function render(){
   if($('#cli').open)paint();
 }
 function cycle(c){if(c.total<=0||check(c))return '';const w=wait(c);return w?`<span class="tag warn">Nova notificação em ${w} dia${w>1?'s':''}</span>`:(S.notes[key(c)]?.log?.length?'<span class="tag bad">Pode notificar de novo</span>':'')}
-function tags(c){return promiseTag(c)+cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
+function tags(c){return cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
 function list(){
   const L=visible();
   $('#list').innerHTML=L.map(c=>`<button class="cli${newOf(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${newOf(c)?'<span class="tag bad">'+newLabel(newOf(c))+'</span>':''}<span class="tot">${eur(c.total)}</span></button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
@@ -208,7 +208,7 @@ function body(d,c){
   <div class="scroll"><table><tr><th>Emissão</th><th>Descrição</th><th class="r">Valor</th><th class="r">Idade</th><th>Vencimento</th><th class="r">Atraso</th><th>Vendedor</th></tr>
   ${c.docs.map(x=>`<tr><td>${x.em}</td><td>${esc(x.desc)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.age}</td><td>${x.due}</td><td class="r">${x.late}</td><td>${esc(x.seller)}</td></tr>`).join('')}
   <tr><th colspan="2">Total não regularizado</th><th class="r">${eur(c.total)}</th><th colspan="4"></th></tr></table></div>
-  ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button data-go="mailto">Email simples</button><button class="primary" data-go="letter">Carta (imprimir)</button></div>`:''}
+  ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button class="primary" data-go="letter">Carta (imprimir)</button></div>`:''}
   <div class="contact"><strong>Cliente</strong><button data-go="ficha">Ficha do cliente</button><span class="tag ${complete(ficha(c))?'ok':'warn'}">${complete(ficha(c))?'Ficha completa':'Falta morada na ficha'}</span>${confirmed(c)?'':'<span class="tag bad">Confirmar se é este cliente</span>'}</div>
   ${extraRows(c)}
   <div class="contact"><strong>Telefone</strong><input class="phone" type="tel" value="${esc(phoneOf(c))}" placeholder="Escrever número"></div>
@@ -281,10 +281,9 @@ function notify(c,how){
   }
   const to=String(mailOf(c)).split(/[;,\s]+/).filter(e=>/^[^@<>"]+@[^@<>"]+\.[^@<>"]+$/.test(e));
   if(!to.length)return say('Escreva primeiro o email do cliente no campo "Email".');
-  if(how==='mailto'){leaving=Date.now();location.href=`mailto:${to.map(encodeURIComponent).join(',').replace(/%40/g,'@')}?subject=${encodeURIComponent(subjectOf(c))}&body=${encodeURIComponent(textOf(c).filter(x=>!x.startsWith('Envio em anexo')).join('\r\n\r\n'))}`}
-  else down('Email '+fileName(c)+'.eml',eml(c,to),'message/rfc822');
+  down('Email '+fileName(c)+'.eml',eml(c,to),'message/rfc822');
   ask(c,'mail',to.join('; '));
-  msg(how==='mailto'?'Email aberto. Depois de enviar, confirme aqui em cima.':'Email preparado. Abra o ficheiro descarregado, envie e confirme aqui em cima.');
+  msg('Email preparado. Abra o ficheiro descarregado, envie e confirme aqui em cima.');
 }
 const FIELDS=[['num','Número'],['nif','Nº Contribuinte'],['nome','Nome','w'],['morada','Morada','w'],['localidade','Localidade'],['cp','Cód. Postal'],['pais','País'],['telefone','Telefone'],['telemovel','Telemóvel'],['email','e-Mail (separar por ;)','w'],['obs','Observações','w']];
 const lista=()=>[...(S.lista||SEED?.lista||[]),...(S.extra||[])];
@@ -394,7 +393,7 @@ $('#start').showModal();
 $('#fichas').onclick=fichasList;
 $('#panel').onclick=panel;
 $('#today').onclick=()=>{if(!cur()){$('#msg').textContent='Importe primeiro um mapa de dívidas.';return}
-  filter='today';q='';render();$('#msg').textContent=`Agenda de hoje: ${visible().length} clientes. Primeiro as promessas falhadas, depois por valor.`};
+  filter='today';q='';render();$('#msg').textContent=`Agenda de hoje: ${visible().length} clientes. Ordenados por valor.`};
 $('#print').onclick=()=>{sheet();print()};
 render();
 </script></body></html>

@@ -352,19 +352,12 @@ function reportPdf(){
   return Uint8Array.from(out,c=>c.charCodeAt(0)&255);
 }
 
-// Agenda, promessas, níveis de aviso, comparação de mapas e painel.
+// Agenda, níveis de aviso, comparação de mapas e painel.
 const sum=a=>a.reduce((s,v)=>s+v,0);
 const stillOwes=c=>c.total>0&&!check(c);
-const promiseOf=c=>S.notes[key(c)]?.promise;
-const broken=c=>{const p=promiseOf(c);return !!(p?.day&&p.day<today()&&stillOwes(c))};
-const pending=c=>{const p=promiseOf(c);return !!(p?.day&&p.day>=today()&&stillOwes(c))};
 const triedToday=c=>(S.notes[key(c)]?.log||[]).some(l=>dayOf(l)===today());
-const inAgenda=c=>stillOwes(c)&&!triedToday(c)&&!pending(c)&&(broken(c)||!wait(c));
-const agendaSort=(a,b)=>broken(b)-broken(a)||b.total-a.total||maxLate(b)-maxLate(a);
-function promiseTag(c){
-  const p=promiseOf(c);if(!p?.day||!stillOwes(c))return '';
-  return broken(c)?`<span class="tag bad">Promessa falhada (${showDay(p.day)})</span>`:`<span class="tag ok">Prometeu pagar até ${showDay(p.day)}</span>`;
-}
+const inAgenda=c=>stillOwes(c)&&!triedToday(c)&&!wait(c);
+const agendaSort=(a,b)=>b.total-a.total||maxLate(b)-maxLate(a);
 // Nível seguinte: 1 + número de dias diferentes em que já seguiu um aviso escrito.
 const autoLevel=c=>Math.min(3,1+new Set((S.notes[key(c)]?.log||[]).filter(l=>['Email enviado com sucesso','Carta enviada'].includes(l.result)).map(dayOf)).size);
 const levelOf=c=>S.levels?.[key(c)]||autoLevel(c);
@@ -379,15 +372,11 @@ const textOf=c=>{if(levelOf(c)===3)return finalText();const extra=LEVELS[levelOf
 const confirmed=c=>!!S.fichas?.[key(c)]||norm(ficha(c).nome)===norm(c.name);
 function extraRows(c){
   if(!stillOwes(c))return '';
-  const p=promiseOf(c)||{};
-  return `<div class="contact"><strong>Promessa</strong><input type="date" class="pday" value="${esc(p.day||'')}" aria-label="Data prometida para pagamento"><input type="text" class="pval" inputmode="decimal" value="${esc(p.value||'')}" placeholder="Valor prometido (€)" aria-label="Valor prometido"><span class="muted">apague a data para anular</span></div>
-  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===levelOf(c)?'selected':''}>${t}</option>`).join('')}</select>${levelOf(c)===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}<span class="muted">muda o assunto e o texto do email</span></div>`;
+  return `<div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===levelOf(c)?'selected':''}>${t}</option>`).join('')}</select>${levelOf(c)===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}<span class="muted">muda o assunto e o texto do email</span></div>`;
 }
 function bindExtra(d,c,b){
-  const n=note(c),day=b.querySelector('.pday'),val=b.querySelector('.pval'),lvl=b.querySelector('.level');
-  if(!day)return;
-  const set=()=>{n.promise=day.value||val.value?{day:day.value,value:val.value}:null;save()};
-  day.onchange=()=>{set();refresh(d,c)};val.oninput=set;
+  const lvl=b.querySelector('.level');
+  if(!lvl)return;
   lvl.onchange=()=>{(S.levels||(S.levels={}))[key(c)]=+lvl.value;save();refresh(d,c)};
   const lim=b.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();refresh(d,c)};
 }
@@ -459,7 +448,7 @@ function panel(){
   const table=rows=>rows.length?`<div class="scroll"><table>${rows.sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<tr><td>${esc(n)}</td><td class="r">${eur(v)}</td></tr>`).join('')}</table></div>`:'<p class="muted">Nenhum.</p>';
   const cmp=compare();
   $('#dlg').innerHTML=`<h3>Painel · mapa de ${esc(cur().report.date)}</h3>
-  <p>${debt.length} clientes com dívida · <b>${eur(all)}</b> · agenda de hoje: <b>${debt.filter(inAgenda).length}</b> · promessas falhadas: <b>${debt.filter(broken).length}</b></p>
+  <p>${debt.length} clientes com dívida · <b>${eur(all)}</b> · agenda de hoje: <b>${debt.filter(inAgenda).length}</b></p>
   <h4>Novo incumprimento neste mapa</h4>${cmp?((cur().novos||[]).some(x=>!x.old)?newRows(cur().novos.filter(x=>!x.old)):'<p class="muted">Nenhum cliente novo.</p>'):'<p class="muted">É preciso um mapa anterior para saber o que venceu entretanto.</p>'}
   <h4>Dívida por atraso</h4>${bands.map(([t,v])=>`<div class="band"><span>${t}</span><i style="width:${Math.max(0,v)/max*45}%"></i><b>${eur(v)}</b></div>`).join('')}
   <h4>10 maiores devedores</h4>${table(debt.map(c=>[c.name,c.total]).sort((a,b)=>b[1]-a[1]).slice(0,10))}
@@ -560,7 +549,7 @@ function render(){
   if($('#cli').open)paint();
 }
 function cycle(c){if(c.total<=0||check(c))return '';const w=wait(c);return w?`<span class="tag warn">Nova notificação em ${w} dia${w>1?'s':''}</span>`:(S.notes[key(c)]?.log?.length?'<span class="tag bad">Pode notificar de novo</span>':'')}
-function tags(c){return promiseTag(c)+cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
+function tags(c){return cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
 function list(){
   const L=visible();
   $('#list').innerHTML=L.map(c=>`<button class="cli${newOf(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${newOf(c)?'<span class="tag bad">'+newLabel(newOf(c))+'</span>':''}<span class="tot">${eur(c.total)}</span></button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
@@ -614,7 +603,7 @@ function body(d,c){
   <div class="scroll"><table><tr><th>Emissão</th><th>Descrição</th><th class="r">Valor</th><th class="r">Idade</th><th>Vencimento</th><th class="r">Atraso</th><th>Vendedor</th></tr>
   ${c.docs.map(x=>`<tr><td>${x.em}</td><td>${esc(x.desc)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.age}</td><td>${x.due}</td><td class="r">${x.late}</td><td>${esc(x.seller)}</td></tr>`).join('')}
   <tr><th colspan="2">Total não regularizado</th><th class="r">${eur(c.total)}</th><th colspan="4"></th></tr></table></div>
-  ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button data-go="mailto">Email simples</button><button class="primary" data-go="letter">Carta (imprimir)</button></div>`:''}
+  ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button class="primary" data-go="letter">Carta (imprimir)</button></div>`:''}
   <div class="contact"><strong>Cliente</strong><button data-go="ficha">Ficha do cliente</button><span class="tag ${complete(ficha(c))?'ok':'warn'}">${complete(ficha(c))?'Ficha completa':'Falta morada na ficha'}</span>${confirmed(c)?'':'<span class="tag bad">Confirmar se é este cliente</span>'}</div>
   ${extraRows(c)}
   <div class="contact"><strong>Telefone</strong><input class="phone" type="tel" value="${esc(phoneOf(c))}" placeholder="Escrever número"></div>
@@ -687,10 +676,9 @@ function notify(c,how){
   }
   const to=String(mailOf(c)).split(/[;,\s]+/).filter(e=>/^[^@<>"]+@[^@<>"]+\.[^@<>"]+$/.test(e));
   if(!to.length)return say('Escreva primeiro o email do cliente no campo "Email".');
-  if(how==='mailto'){leaving=Date.now();location.href=`mailto:${to.map(encodeURIComponent).join(',').replace(/%40/g,'@')}?subject=${encodeURIComponent(subjectOf(c))}&body=${encodeURIComponent(textOf(c).filter(x=>!x.startsWith('Envio em anexo')).join('\r\n\r\n'))}`}
-  else down('Email '+fileName(c)+'.eml',eml(c,to),'message/rfc822');
+  down('Email '+fileName(c)+'.eml',eml(c,to),'message/rfc822');
   ask(c,'mail',to.join('; '));
-  msg(how==='mailto'?'Email aberto. Depois de enviar, confirme aqui em cima.':'Email preparado. Abra o ficheiro descarregado, envie e confirme aqui em cima.');
+  msg('Email preparado. Abra o ficheiro descarregado, envie e confirme aqui em cima.');
 }
 const FIELDS=[['num','Número'],['nif','Nº Contribuinte'],['nome','Nome','w'],['morada','Morada','w'],['localidade','Localidade'],['cp','Cód. Postal'],['pais','País'],['telefone','Telefone'],['telemovel','Telemóvel'],['email','e-Mail (separar por ;)','w'],['obs','Observações','w']];
 const lista=()=>[...(S.lista||SEED?.lista||[]),...(S.extra||[])];
@@ -800,7 +788,7 @@ $('#start').showModal();
 $('#fichas').onclick=fichasList;
 $('#panel').onclick=panel;
 $('#today').onclick=()=>{if(!cur()){$('#msg').textContent='Importe primeiro um mapa de dívidas.';return}
-  filter='today';q='';render();$('#msg').textContent=`Agenda de hoje: ${visible().length} clientes. Primeiro as promessas falhadas, depois por valor.`};
+  filter='today';q='';render();$('#msg').textContent=`Agenda de hoje: ${visible().length} clientes. Ordenados por valor.`};
 $('#print').onclick=()=>{sheet();print()};
 render();
 </script></body></html>
