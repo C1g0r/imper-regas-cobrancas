@@ -603,6 +603,14 @@ function ask(c,type,to){
   const n=note(c);(n.await||(n.await={}))[type]={day:today(),to:to||''};save();
   const d=$('#cli');if(d.open&&openKey===key(c)){refresh(d,c);d.scrollTop=0}else openClient(c);
 }
+// Imprimir a carta regista logo o envio; voltar a imprimir no mesmo dia não duplica.
+function logLetter(c){
+  const n=note(c),day=today();
+  if(!n.log.some(l=>l.type==='letter'&&l.day===day))n.log.push({type:'letter',result:'Carta enviada',day,when:showDay(day),at:Date.now()});
+  if(n.await)delete n.await.letter;
+  save();const d=$('#cli');if(d.open&&openKey===key(c))refresh(d,c);else openClient(c);
+  msg('Carta registada como enviada hoje. Se não a enviar, apague o registo no histórico (×).');
+}
 function printLetter(c){
   const w=window.open(URL.createObjectURL(new Blob([pdfOf(c)],{type:'application/pdf'})),'_blank');
   if(!w){down(fileName(c)+'.pdf',pdfOf(c),'application/pdf');msg('O navegador não abriu a carta. Foi descarregado o PDF: abra-o e imprima.')}
@@ -616,24 +624,17 @@ function body(d,c){
   <div class="contact"><strong>Cliente</strong><button data-go="ficha">Ficha do cliente</button><span class="tag ${complete(ficha(c))?'ok':'warn'}">${complete(ficha(c))?'Ficha completa':'Falta morada na ficha'}</span>${confirmed(c)?'':'<span class="tag bad">Confirmar se é este cliente</span>'}</div>
   ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button class="primary" data-go="letter">Carta (imprimir)</button></div>`:''}
   <div class="contact"><strong>Chamada</strong><input type="date" data-day="call" value="${today()}" aria-label="Dia da chamada">${CALL.map(x=>`<button class="${x[1]}" data-t="call" data-r="${x[0]}">${x[0]}</button>`).join('')}</div>
-  <div class="contact"><strong>Email</strong><input type="date" data-day="mail" value="${today()}" aria-label="Dia do email">${MAIL.map(x=>`<button class="${x[1]}" data-t="mail" data-r="${x[0]}">${x[0]}</button>`).join('')}</div>
-  <div class="contact"><strong>Carta</strong><input type="date" data-day="letter" value="${last(c,'letter')?dayOf(last(c,'letter')):today()}" aria-label="Dia da carta"><label><input type="checkbox" class="letter" ${last(c,'letter')?'checked':''}> Carta enviada ao cliente</label></div>
   <ul>${n.log.map((l,i)=>`<li>${esc(l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''} <button data-del="${i}" aria-label="Apagar registo">×</button></li>`).join('')}</ul>
   <textarea rows="2" placeholder="Observações">${esc(n.obs)}</textarea>`;
   pend(d,c);
   b.querySelector('textarea').oninput=e=>{n.obs=e.target.value;save()};
   const days=d.days||(d.days={});
-  b.querySelectorAll('[data-day]').forEach(i=>{if(!(i.dataset.day==='letter'&&last(c,'letter')))i.value=days[i.dataset.day]||i.value;
-    i.onchange=()=>{days[i.dataset.day]=i.value;const l=i.dataset.day==='letter'&&last(c,'letter');if(l&&i.value){l.day=i.value;l.when=showDay(i.value);save();refresh(d,c)}}});
+  b.querySelectorAll('[data-day]').forEach(i=>{i.value=days[i.dataset.day]||i.value;i.onchange=()=>{days[i.dataset.day]=i.value}});
   b.querySelectorAll('[data-go]').forEach(x=>x.onclick=()=>['wa','eml'].includes(x.dataset.go)?avisoPop(c,x.dataset.go):notify(c,x.dataset.go));
   b.querySelectorAll('button:not([data-go])').forEach(x=>x.onclick=()=>{
     const day=x.dataset.t?b.querySelector(`[data-day="${x.dataset.t}"]`).value||today():'';
-    if(x.dataset.del!=null)n.log.splice(+x.dataset.del,1);else n.log.push({type:x.dataset.t,result:x.dataset.r,to:x.dataset.t==='mail'?mailOf(c).trim():'',day,when:showDay(day),at:Date.now()});
+    if(x.dataset.del!=null)n.log.splice(+x.dataset.del,1);else n.log.push({type:x.dataset.t,result:x.dataset.r,to:'',day,when:showDay(day),at:Date.now()});
     save();refresh(d,c)});
-  b.querySelector('.letter').onchange=e=>{
-    n.log=n.log.filter(l=>!(l.type==='letter'&&recent(l)));
-    if(e.target.checked){const day=b.querySelector('[data-day="letter"]').value||today();n.log.push({type:'letter',result:'Carta enviada',day,when:showDay(day),at:Date.now()})}
-    save();refresh(d,c)};
 }
 function refresh(d,c){
   const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
@@ -672,7 +673,7 @@ function notify(c,how){
   if(how==='ficha')return editFicha(key(c),f);
   const w=wait(c),say=m=>{msg(m);alert(m)};
   if(w&&!confirm(`Este cliente foi notificado há menos de ${DAYS} dias (faltam ${w}). Quer notificar na mesma?`))return;
-  if(how==='letter'){printLetter(c);return ask(c,'letter')}
+  if(how==='letter'){printLetter(c);return logLetter(c)}
   if(how==='wa'){
     let tel=String(phoneOf(c)).replace(/\D/g,'').replace(/^00/,'');if(tel.length===9)tel='351'+tel;
     if(tel.length<11)return say('Escreva primeiro o telemóvel do cliente no campo "Telefone".');
