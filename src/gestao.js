@@ -52,37 +52,45 @@ function compare(){
   }
   return res;
 }
-// Entrada em incumprimento: tem agora documentos vencidos e no mapa anterior não tinha nenhum.
-const overdue=c=>sum(c.docs.filter(d=>d.late>0).map(d=>d.val));
-const defaulting=c=>stillOwes(c)&&overdue(c)>0;
+// Incumprimento novo: documentos vencidos que no mapa anterior (de outra data) ainda não estavam vencidos.
+// Conta também quem já devia e passa a ter mais uma fatura vencida.
+const dueDocs=c=>c.docs.filter(d=>d.late>0);
+const docId=d=>d.desc+'|'+d.em;
+const defaulting=c=>stillOwes(c)&&dueDocs(c).length>0;
 function markNew(tab){
   const T=orderedTabs(),i=T.indexOf(tab);
-  if(i<1||i!==T.length-1)return [];
-  const before=new Set(T[i-1].report.clients.filter(c=>c.total>0&&overdue(c)>0).map(c=>norm(c.name)));
-  const unseen=new Set(T.slice(0,i).flatMap(t=>(t.novos||[]).filter(x=>!x.seen).map(x=>x.k)));
-  const now=tab.report.clients.filter(defaulting);
-  const fresh=now.filter(c=>!before.has(norm(c.name))).map(c=>({k:key(c),name:c.name,val:overdue(c),days:maxLate(c)}));
-  // Importar outra vez o mapa do mesmo dia mantém no painel quem tinha entrado.
-  const prev=T[i-1],keep=new Set(prev.report.date===tab.report.date?(prev.novos||[]).filter(x=>!x.old).map(x=>x.k):[]);
-  // Um aviso ainda por ver passa para o mapa novo (também quando se importa o mesmo mapa outra vez).
-  tab.novos=[...fresh,...now.filter(c=>before.has(norm(c.name))&&(unseen.has(key(c))||keep.has(key(c)))).map(c=>({k:key(c),name:c.name,val:overdue(c),days:maxLate(c),old:!keep.has(key(c)),seen:!unseen.has(key(c))}))];
-  T.slice(0,i).forEach(t=>(t.novos||[]).forEach(x=>x.seen=true));
-  return fresh;
+  if(i!==T.length-1)return [];
+  const earlier=T.slice(0,i),ref=[...earlier].reverse().find(t=>t.report.date!==tab.report.date);
+  if(!ref)return [];
+  const before=new Map(ref.report.clients.map(c=>[norm(c.name),new Set(c.total>0?dueDocs(c).map(docId):[])]));
+  const old=new Map(earlier.flatMap(t=>(t.novos||[]).map(x=>[x.k,x])));
+  const same=new Map(earlier.filter(t=>t.report.date===tab.report.date).flatMap(t=>(t.novos||[]).filter(x=>!x.old).map(x=>[x.k,x])));
+  tab.novos=tab.report.clients.filter(defaulting).flatMap(c=>{
+    const had=before.get(norm(c.name))||new Set(),docs=dueDocs(c).filter(d=>!had.has(docId(d))),k=key(c);
+    if(docs.length){
+      // Importar outra vez o mapa do mesmo dia não volta a avisar o que já foi aberto.
+      return [{k,name:c.name,first:!had.size,val:sum(docs.map(d=>d.val)),days:Math.max(...docs.map(d=>d.late)),seen:!!same.get(k)?.seen}];
+    }
+    const x=old.get(k);return x&&!x.seen?[{...x,old:true}]:[];
+  });
+  earlier.forEach(t=>(t.novos||[]).forEach(x=>x.seen=true));
+  return tab.novos.filter(x=>!x.old&&!x.seen);
 }
-const isNew=c=>!!cur().novos?.some(x=>x.k===key(c)&&!x.seen);
+const newOf=c=>cur().novos?.find(x=>x.k===key(c)&&!x.seen);
+const newLabel=x=>x.first?'Entrou em incumprimento':'Nova fatura vencida';
 function seeNew(k){
   let changed=false;
   S.tabs.forEach(t=>(t.novos||[]).forEach(x=>{if(x.k===k&&!x.seen){x.seen=true;changed=true}}));
   if(changed)save();
 }
-const newRows=list=>`<div class="scroll"><table><tr><th>Cliente</th><th class="r">Vencido</th><th class="r">Atraso (dias)</th><th></th></tr>${list.map(x=>`<tr><td>${esc(x.name)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.days}</td><td><button data-open="${esc(x.k)}">Abrir</button></td></tr>`).join('')}</table></div>`;
+const newRows=list=>`<div class="scroll"><table><tr><th>Cliente</th><th>Situação</th><th class="r">Vencido agora</th><th class="r">Atraso (dias)</th><th></th></tr>${list.map(x=>`<tr><td>${esc(x.name)}</td><td>${newLabel(x)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.days}</td><td><button data-open="${esc(x.k)}">Abrir</button></td></tr>`).join('')}</table></div>`;
 function bindOpen(d){
   d.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{const c=cur().report.clients.find(x=>key(x)===b.dataset.open);if(c){d.close();openClient(c)}});
 }
 function newAlert(fresh){
   if(!fresh.length)return;
   const d=$('#dlg');
-  d.innerHTML=`<h3>⚠️ ${fresh.length===1?'1 cliente entrou':fresh.length+' clientes entraram'} em incumprimento</h3><p class="muted">Têm documentos vencidos neste mapa e não tinham no anterior. Ficam a vermelho na lista até os abrir.</p>${newRows(fresh)}<div class="row"><button data-close>Fechar</button></div>`;
+  d.innerHTML=`<h3>⚠️ ${fresh.length===1?'1 cliente':fresh.length+' clientes'} com novo incumprimento</h3><p class="muted">Têm faturas que venceram desde o mapa anterior. Ficam a vermelho na lista até os abrir.</p>${newRows(fresh)}<div class="row"><button data-close>Fechar</button></div>`;
   d.querySelector('[data-close]').onclick=()=>d.close();bindOpen(d);
   if(!d.open)d.showModal();
 }
@@ -95,7 +103,7 @@ function panel(){
   const cmp=compare();
   $('#dlg').innerHTML=`<h3>Painel · mapa de ${esc(cur().report.date)}</h3>
   <p>${debt.length} clientes com dívida · <b>${eur(all)}</b> · agenda de hoje: <b>${debt.filter(inAgenda).length}</b> · promessas falhadas: <b>${debt.filter(broken).length}</b></p>
-  <h4>Entraram em incumprimento neste mapa</h4>${cmp?((cur().novos||[]).some(x=>!x.old)?newRows(cur().novos.filter(x=>!x.old)):'<p class="muted">Nenhum cliente novo.</p>'):'<p class="muted">É preciso um mapa anterior para saber quem acabou de entrar.</p>'}
+  <h4>Novo incumprimento neste mapa</h4>${cmp?((cur().novos||[]).some(x=>!x.old)?newRows(cur().novos.filter(x=>!x.old)):'<p class="muted">Nenhum cliente novo.</p>'):'<p class="muted">É preciso um mapa anterior para saber o que venceu entretanto.</p>'}
   <h4>Dívida por atraso</h4>${bands.map(([t,v])=>`<div class="band"><span>${t}</span><i style="width:${Math.max(0,v)/max*45}%"></i><b>${eur(v)}</b></div>`).join('')}
   <h4>10 maiores devedores</h4>${table(debt.map(c=>[c.name,c.total]).sort((a,b)=>b[1]-a[1]).slice(0,10))}
   <h4>Comparação com o mapa anterior</h4>${cmp?`<p class="muted">De ${esc(cmp.from)} para ${esc(cmp.to)}. "Saiu do mapa" costuma ser pagamento, mas confirme no PHC.</p>
