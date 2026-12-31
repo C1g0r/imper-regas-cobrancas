@@ -17,6 +17,7 @@ details{background:#fff;border:1px solid #dce4ec;border-radius:10px;margin-botto
 summary{cursor:pointer;padding:11px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .n{font-weight:600;margin-right:auto}.cli{display:flex;gap:10px;flex-wrap:wrap;align-items:center;width:100%;text-align:left;padding:11px 14px;margin-bottom:8px;border-color:#dce4ec;border-radius:10px}.cli:hover{background:#e8edf2}.cli.novo{background:#c62828;border-color:#8e1b1b;color:#fff}.cli.novo:hover{background:#b71c1c}.cli.novo .muted{color:#ffdede}.cli.novo .tag{background:#fff;color:#8e1b1b}
 #cli{width:min(1000px,96vw)}.head{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:2px solid #12395f;padding-bottom:10px;font-size:15px}#cli .body{padding:0}.cmsg{margin:8px 0}.cmsg:empty{display:none}
+.alerta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:#c62828;color:#fff;border-radius:10px;padding:10px 12px;margin:10px 0}.alerta span{flex:1;min-width:220px;font-size:13px}
 .confirm{border:2px solid #e8861c;background:#fff6e8;border-radius:10px;padding:10px 12px;margin:10px 0}#start{width:min(520px,94vw);border-top:8px solid #e8861c}.tot{font-weight:700;font-variant-numeric:tabular-nums;min-width:100px;text-align:right}
 .tag{font-size:12px;border-radius:20px;padding:2px 9px;background:#e8edf2}
 .ok{background:#cdeed6}.warn{background:#ffeeb0}.bad{background:#ffd0d0}
@@ -162,13 +163,14 @@ function list(){
 let openKey=null;
 const openOne=()=>cur()?.report.clients.find(c=>key(c)===openKey);
 function openClient(c){
-  const d=$('#cli');openKey=key(c);d.days={};seeNew(openKey);paint();
+  const d=$('#cli');openKey=key(c);d.days={};paint();
   if(!d.open)d.showModal();d.scrollTop=0;
 }
 function paint(){
   const d=$('#cli'),c=openOne();if(!c)return;
-  d.innerHTML=`<div class="head"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span><button data-close aria-label="Fechar">×</button></div><p class="cmsg" role="status"></p><div class="pend"></div><div class="body"></div><div class="row"><button data-close>Fechar</button></div>`;
+  d.innerHTML=`<div class="head"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span><button data-close aria-label="Fechar">×</button></div>${newOf(c)?`<div class="alerta"><strong>${newLabel(newOf(c))}: ${eur(newOf(c).val)}</strong><span>Sai com um contacto válido (chamada efetuada, WhatsApp, email ou carta enviados) ou com a validação.</span><button data-valid>Validar sem notificar</button></div>`:''}<p class="cmsg" role="status"></p><div class="pend"></div><div class="body"></div><div class="row"><button data-close>Fechar</button></div>`;
   d.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>d.close());
+  const v=d.querySelector('[data-valid]');if(v)v.onclick=()=>{if(confirm('Retirar o alerta deste cliente sem registar contacto?')){validateNew(key(c));paint()}};
   body(d,c);
 }
 function msg(m){$('#msg').textContent=m;const x=$('#cli .cmsg');if(x)x.textContent=m}
@@ -182,7 +184,7 @@ function pend(d,c){
   box.querySelectorAll('.confirm').forEach(x=>{
     const t=x.dataset.a,p=n.await[t],date=x.querySelector('input');
     const done=result=>{
-      if(result){const day=date.value||today();n.log.push({type:t,result,to:p.to||'',day,when:showDay(day)});if(d.days)delete d.days[t]}
+      if(result){const day=date.value||today();n.log.push({type:t,result,to:p.to||'',day,when:showDay(day),at:Date.now()});if(d.days)delete d.days[t]}
       delete n.await[t];save();refresh(d,c)};
     date.onchange=()=>{p.day=date.value;save()};
     x.querySelector('[data-yes]').onclick=()=>done(ASK[t][1]);
@@ -227,15 +229,16 @@ function body(d,c){
   b.querySelectorAll('[data-go]').forEach(x=>x.onclick=()=>notify(c,x.dataset.go));
   b.querySelectorAll('button:not([data-go])').forEach(x=>x.onclick=()=>{
     const day=x.dataset.t?b.querySelector(`[data-day="${x.dataset.t}"]`).value||today():'';
-    if(x.dataset.del!=null)n.log.splice(+x.dataset.del,1);else n.log.push({type:x.dataset.t,result:x.dataset.r,to:x.dataset.t==='mail'?mailOf(c).trim():'',day,when:showDay(day)});
+    if(x.dataset.del!=null)n.log.splice(+x.dataset.del,1);else n.log.push({type:x.dataset.t,result:x.dataset.r,to:x.dataset.t==='mail'?mailOf(c).trim():'',day,when:showDay(day),at:Date.now()});
     save();refresh(d,c)});
   b.querySelector('.letter').onchange=e=>{
     n.log=n.log.filter(l=>!(l.type==='letter'&&recent(l)));
-    if(e.target.checked){const day=b.querySelector('[data-day="letter"]').value||today();n.log.push({type:'letter',result:'Carta enviada',day,when:showDay(day)})}
+    if(e.target.checked){const day=b.querySelector('[data-day="letter"]').value||today();n.log.push({type:'letter',result:'Carta enviada',day,when:showDay(day),at:Date.now()})}
     save();refresh(d,c)};
 }
 function refresh(d,c){
   const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
+  if(d.querySelector('.alerta')&&!newOf(c))d.querySelector('.alerta').remove();
   d.querySelectorAll('.head .tag').forEach(x=>x.remove());d.querySelector('.head .tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c);
 }
 const SUBJECT='Regularização de valores em dívida';

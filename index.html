@@ -17,6 +17,7 @@ details{background:#fff;border:1px solid #dce4ec;border-radius:10px;margin-botto
 summary{cursor:pointer;padding:11px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .n{font-weight:600;margin-right:auto}.cli{display:flex;gap:10px;flex-wrap:wrap;align-items:center;width:100%;text-align:left;padding:11px 14px;margin-bottom:8px;border-color:#dce4ec;border-radius:10px}.cli:hover{background:#e8edf2}.cli.novo{background:#c62828;border-color:#8e1b1b;color:#fff}.cli.novo:hover{background:#b71c1c}.cli.novo .muted{color:#ffdede}.cli.novo .tag{background:#fff;color:#8e1b1b}
 #cli{width:min(1000px,96vw)}.head{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:2px solid #12395f;padding-bottom:10px;font-size:15px}#cli .body{padding:0}.cmsg{margin:8px 0}.cmsg:empty{display:none}
+.alerta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:#c62828;color:#fff;border-radius:10px;padding:10px 12px;margin:10px 0}.alerta span{flex:1;min-width:220px;font-size:13px}
 .confirm{border:2px solid #e8861c;background:#fff6e8;border-radius:10px;padding:10px 12px;margin:10px 0}#start{width:min(520px,94vw);border-top:8px solid #e8861c}.tot{font-weight:700;font-variant-numeric:tabular-nums;min-width:100px;text-align:right}
 .tag{font-size:12px;border-radius:20px;padding:2px 9px;background:#e8edf2}
 .ok{background:#cdeed6}.warn{background:#ffeeb0}.bad{background:#ffd0d0}
@@ -422,28 +423,31 @@ function markNew(tab){
     const had=before.get(norm(c.name))||new Set(),docs=dueDocs(c).filter(d=>!had.has(docId(d))),k=key(c);
     if(docs.length){
       // Importar outra vez o mapa do mesmo dia não volta a avisar o que já foi aberto.
-      return [{k,name:c.name,first:!had.size,val:sum(docs.map(d=>d.val)),days:Math.max(...docs.map(d=>d.late)),seen:!!same.get(k)?.seen}];
+      return [{k,name:c.name,first:!had.size,val:sum(docs.map(d=>d.val)),days:Math.max(...docs.map(d=>d.late)),at:same.get(k)?.at||+tab.id.slice(1),ok:!!same.get(k)?.ok}];
     }
-    const x=old.get(k);return x&&!x.seen?[{...x,old:true}]:[];
+    const x=old.get(k);return x&&isOpen(x,tab)?[{...x,old:true}]:[];
   });
-  earlier.forEach(t=>(t.novos||[]).forEach(x=>x.seen=true));
-  return tab.novos.filter(x=>!x.old&&!x.seen);
+  earlier.forEach(t=>(t.novos||[]).forEach(x=>x.ok=true));
+  return tab.novos.filter(x=>!x.old&&isOpen(x,tab));
 }
-const newOf=c=>cur().novos?.find(x=>x.k===key(c)&&!x.seen);
+// O aviso só sai com um contacto válido registado depois de ele aparecer, ou com a validação manual.
+const contactedSince=x=>(S.notes[x.k]?.log||[]).some(l=>OK.includes(l.result)&&l.at>x.at);
+const isOpen=(x,tab)=>!x.ok&&!contactedSince({...x,at:x.at||+tab.id.slice(1)});
+const newOf=c=>cur().novos?.find(x=>x.k===key(c)&&isOpen(x,cur()));
+const newState=x=>x.ok?'Validado':isOpen(x,cur())?'Por notificar':'Notificado';
 const newLabel=x=>x.first?'Entrou em incumprimento':'Nova fatura vencida';
-function seeNew(k){
-  let changed=false;
-  S.tabs.forEach(t=>(t.novos||[]).forEach(x=>{if(x.k===k&&!x.seen){x.seen=true;changed=true}}));
-  if(changed)save();
+function validateNew(k){
+  S.tabs.forEach(t=>(t.novos||[]).forEach(x=>{if(x.k===k)x.ok=true}));
+  save();
 }
-const newRows=list=>`<div class="scroll"><table><tr><th>Cliente</th><th>Situação</th><th class="r">Vencido agora</th><th class="r">Atraso (dias)</th><th></th></tr>${list.map(x=>`<tr><td>${esc(x.name)}</td><td>${newLabel(x)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.days}</td><td><button data-open="${esc(x.k)}">Abrir</button></td></tr>`).join('')}</table></div>`;
+const newRows=list=>`<div class="scroll"><table><tr><th>Cliente</th><th>Situação</th><th>Estado</th><th class="r">Vencido agora</th><th class="r">Atraso (dias)</th><th></th></tr>${list.map(x=>`<tr><td>${esc(x.name)}</td><td>${newLabel(x)}</td><td>${newState(x)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.days}</td><td><button data-open="${esc(x.k)}">Abrir</button></td></tr>`).join('')}</table></div>`;
 function bindOpen(d){
   d.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{const c=cur().report.clients.find(x=>key(x)===b.dataset.open);if(c){d.close();openClient(c)}});
 }
 function newAlert(fresh){
   if(!fresh.length)return;
   const d=$('#dlg');
-  d.innerHTML=`<h3>⚠️ ${fresh.length===1?'1 cliente':fresh.length+' clientes'} com novo incumprimento</h3><p class="muted">Têm faturas que venceram desde o mapa anterior. Ficam a vermelho na lista até os abrir.</p>${newRows(fresh)}<div class="row"><button data-close>Fechar</button></div>`;
+  d.innerHTML=`<h3>⚠️ ${fresh.length===1?'1 cliente':fresh.length+' clientes'} com novo incumprimento</h3><p class="muted">Têm faturas que venceram desde o mapa anterior. Ficam a vermelho na lista até registar um contacto válido ou os validar.</p>${newRows(fresh)}<div class="row"><button data-close>Fechar</button></div>`;
   d.querySelector('[data-close]').onclick=()=>d.close();bindOpen(d);
   if(!d.open)d.showModal();
 }
@@ -565,13 +569,14 @@ function list(){
 let openKey=null;
 const openOne=()=>cur()?.report.clients.find(c=>key(c)===openKey);
 function openClient(c){
-  const d=$('#cli');openKey=key(c);d.days={};seeNew(openKey);paint();
+  const d=$('#cli');openKey=key(c);d.days={};paint();
   if(!d.open)d.showModal();d.scrollTop=0;
 }
 function paint(){
   const d=$('#cli'),c=openOne();if(!c)return;
-  d.innerHTML=`<div class="head"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span><button data-close aria-label="Fechar">×</button></div><p class="cmsg" role="status"></p><div class="pend"></div><div class="body"></div><div class="row"><button data-close>Fechar</button></div>`;
+  d.innerHTML=`<div class="head"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span><button data-close aria-label="Fechar">×</button></div>${newOf(c)?`<div class="alerta"><strong>${newLabel(newOf(c))}: ${eur(newOf(c).val)}</strong><span>Sai com um contacto válido (chamada efetuada, WhatsApp, email ou carta enviados) ou com a validação.</span><button data-valid>Validar sem notificar</button></div>`:''}<p class="cmsg" role="status"></p><div class="pend"></div><div class="body"></div><div class="row"><button data-close>Fechar</button></div>`;
   d.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>d.close());
+  const v=d.querySelector('[data-valid]');if(v)v.onclick=()=>{if(confirm('Retirar o alerta deste cliente sem registar contacto?')){validateNew(key(c));paint()}};
   body(d,c);
 }
 function msg(m){$('#msg').textContent=m;const x=$('#cli .cmsg');if(x)x.textContent=m}
@@ -585,7 +590,7 @@ function pend(d,c){
   box.querySelectorAll('.confirm').forEach(x=>{
     const t=x.dataset.a,p=n.await[t],date=x.querySelector('input');
     const done=result=>{
-      if(result){const day=date.value||today();n.log.push({type:t,result,to:p.to||'',day,when:showDay(day)});if(d.days)delete d.days[t]}
+      if(result){const day=date.value||today();n.log.push({type:t,result,to:p.to||'',day,when:showDay(day),at:Date.now()});if(d.days)delete d.days[t]}
       delete n.await[t];save();refresh(d,c)};
     date.onchange=()=>{p.day=date.value;save()};
     x.querySelector('[data-yes]').onclick=()=>done(ASK[t][1]);
@@ -630,15 +635,16 @@ function body(d,c){
   b.querySelectorAll('[data-go]').forEach(x=>x.onclick=()=>notify(c,x.dataset.go));
   b.querySelectorAll('button:not([data-go])').forEach(x=>x.onclick=()=>{
     const day=x.dataset.t?b.querySelector(`[data-day="${x.dataset.t}"]`).value||today():'';
-    if(x.dataset.del!=null)n.log.splice(+x.dataset.del,1);else n.log.push({type:x.dataset.t,result:x.dataset.r,to:x.dataset.t==='mail'?mailOf(c).trim():'',day,when:showDay(day)});
+    if(x.dataset.del!=null)n.log.splice(+x.dataset.del,1);else n.log.push({type:x.dataset.t,result:x.dataset.r,to:x.dataset.t==='mail'?mailOf(c).trim():'',day,when:showDay(day),at:Date.now()});
     save();refresh(d,c)});
   b.querySelector('.letter').onchange=e=>{
     n.log=n.log.filter(l=>!(l.type==='letter'&&recent(l)));
-    if(e.target.checked){const day=b.querySelector('[data-day="letter"]').value||today();n.log.push({type:'letter',result:'Carta enviada',day,when:showDay(day)})}
+    if(e.target.checked){const day=b.querySelector('[data-day="letter"]').value||today();n.log.push({type:'letter',result:'Carta enviada',day,when:showDay(day),at:Date.now()})}
     save();refresh(d,c)};
 }
 function refresh(d,c){
   const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
+  if(d.querySelector('.alerta')&&!newOf(c))d.querySelector('.alerta').remove();
   d.querySelectorAll('.head .tag').forEach(x=>x.remove());d.querySelector('.head .tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c);
 }
 const SUBJECT='Regularização de valores em dívida';

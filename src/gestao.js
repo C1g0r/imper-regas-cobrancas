@@ -69,28 +69,31 @@ function markNew(tab){
     const had=before.get(norm(c.name))||new Set(),docs=dueDocs(c).filter(d=>!had.has(docId(d))),k=key(c);
     if(docs.length){
       // Importar outra vez o mapa do mesmo dia não volta a avisar o que já foi aberto.
-      return [{k,name:c.name,first:!had.size,val:sum(docs.map(d=>d.val)),days:Math.max(...docs.map(d=>d.late)),seen:!!same.get(k)?.seen}];
+      return [{k,name:c.name,first:!had.size,val:sum(docs.map(d=>d.val)),days:Math.max(...docs.map(d=>d.late)),at:same.get(k)?.at||+tab.id.slice(1),ok:!!same.get(k)?.ok}];
     }
-    const x=old.get(k);return x&&!x.seen?[{...x,old:true}]:[];
+    const x=old.get(k);return x&&isOpen(x,tab)?[{...x,old:true}]:[];
   });
-  earlier.forEach(t=>(t.novos||[]).forEach(x=>x.seen=true));
-  return tab.novos.filter(x=>!x.old&&!x.seen);
+  earlier.forEach(t=>(t.novos||[]).forEach(x=>x.ok=true));
+  return tab.novos.filter(x=>!x.old&&isOpen(x,tab));
 }
-const newOf=c=>cur().novos?.find(x=>x.k===key(c)&&!x.seen);
+// O aviso só sai com um contacto válido registado depois de ele aparecer, ou com a validação manual.
+const contactedSince=x=>(S.notes[x.k]?.log||[]).some(l=>OK.includes(l.result)&&l.at>x.at);
+const isOpen=(x,tab)=>!x.ok&&!contactedSince({...x,at:x.at||+tab.id.slice(1)});
+const newOf=c=>cur().novos?.find(x=>x.k===key(c)&&isOpen(x,cur()));
+const newState=x=>x.ok?'Validado':isOpen(x,cur())?'Por notificar':'Notificado';
 const newLabel=x=>x.first?'Entrou em incumprimento':'Nova fatura vencida';
-function seeNew(k){
-  let changed=false;
-  S.tabs.forEach(t=>(t.novos||[]).forEach(x=>{if(x.k===k&&!x.seen){x.seen=true;changed=true}}));
-  if(changed)save();
+function validateNew(k){
+  S.tabs.forEach(t=>(t.novos||[]).forEach(x=>{if(x.k===k)x.ok=true}));
+  save();
 }
-const newRows=list=>`<div class="scroll"><table><tr><th>Cliente</th><th>Situação</th><th class="r">Vencido agora</th><th class="r">Atraso (dias)</th><th></th></tr>${list.map(x=>`<tr><td>${esc(x.name)}</td><td>${newLabel(x)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.days}</td><td><button data-open="${esc(x.k)}">Abrir</button></td></tr>`).join('')}</table></div>`;
+const newRows=list=>`<div class="scroll"><table><tr><th>Cliente</th><th>Situação</th><th>Estado</th><th class="r">Vencido agora</th><th class="r">Atraso (dias)</th><th></th></tr>${list.map(x=>`<tr><td>${esc(x.name)}</td><td>${newLabel(x)}</td><td>${newState(x)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.days}</td><td><button data-open="${esc(x.k)}">Abrir</button></td></tr>`).join('')}</table></div>`;
 function bindOpen(d){
   d.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{const c=cur().report.clients.find(x=>key(x)===b.dataset.open);if(c){d.close();openClient(c)}});
 }
 function newAlert(fresh){
   if(!fresh.length)return;
   const d=$('#dlg');
-  d.innerHTML=`<h3>⚠️ ${fresh.length===1?'1 cliente':fresh.length+' clientes'} com novo incumprimento</h3><p class="muted">Têm faturas que venceram desde o mapa anterior. Ficam a vermelho na lista até os abrir.</p>${newRows(fresh)}<div class="row"><button data-close>Fechar</button></div>`;
+  d.innerHTML=`<h3>⚠️ ${fresh.length===1?'1 cliente':fresh.length+' clientes'} com novo incumprimento</h3><p class="muted">Têm faturas que venceram desde o mapa anterior. Ficam a vermelho na lista até registar um contacto válido ou os validar.</p>${newRows(fresh)}<div class="row"><button data-close>Fechar</button></div>`;
   d.querySelector('[data-close]').onclick=()=>d.close();bindOpen(d);
   if(!d.open)d.showModal();
 }
