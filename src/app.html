@@ -15,7 +15,7 @@ main{max-width:1100px;margin:auto;padding:16px}
 .tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.tools input{flex:1;min-width:180px}
 details{background:#fff;border:1px solid #dce4ec;border-radius:10px;margin-bottom:8px}
 summary{cursor:pointer;padding:11px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.n{font-weight:600;margin-right:auto}.cli{display:flex;gap:10px;flex-wrap:wrap;align-items:center;width:100%;text-align:left;padding:11px 14px;margin-bottom:8px;border-color:#dce4ec;border-radius:10px}.cli:hover{background:#e8edf2}
+.n{font-weight:600;margin-right:auto}.cli{display:flex;gap:10px;flex-wrap:wrap;align-items:center;width:100%;text-align:left;padding:11px 14px;margin-bottom:8px;border-color:#dce4ec;border-radius:10px}.cli:hover{background:#e8edf2}.cli.novo{background:#c62828;border-color:#8e1b1b;color:#fff}.cli.novo:hover{background:#b71c1c}.cli.novo .muted{color:#ffdede}.cli.novo .tag{background:#fff;color:#8e1b1b}
 #cli{width:min(1000px,96vw)}.head{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:2px solid #12395f;padding-bottom:10px;font-size:15px}#cli .body{padding:0}.cmsg{margin:8px 0}.cmsg:empty{display:none}
 .confirm{border:2px solid #e8861c;background:#fff6e8;border-radius:10px;padding:10px 12px;margin:10px 0}#start{width:min(520px,94vw);border-top:8px solid #e8861c}.tot{font-weight:700;font-variant-numeric:tabular-nums;min-width:100px;text-align:right}
 .tag{font-size:12px;border-radius:20px;padding:2px 9px;background:#e8edf2}
@@ -156,13 +156,13 @@ function cycle(c){if(c.total<=0||check(c))return '';const w=wait(c);return w?`<s
 function tags(c){return promiseTag(c)+cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
 function list(){
   const L=visible();
-  $('#list').innerHTML=L.map(c=>`<button class="cli" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span></button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
+  $('#list').innerHTML=L.map(c=>`<button class="cli${isNew(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${isNew(c)?'<span class="tag bad">Entrou em incumprimento</span>':''}<span class="tot">${eur(c.total)}</span></button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
   document.querySelectorAll('#list .cli').forEach((b,i)=>b.onclick=()=>openClient(L[i]));
 }
 let openKey=null;
 const openOne=()=>cur()?.report.clients.find(c=>key(c)===openKey);
 function openClient(c){
-  const d=$('#cli');openKey=key(c);d.days={};paint();
+  const d=$('#cli');openKey=key(c);d.days={};seeNew(openKey);paint();
   if(!d.open)d.showModal();d.scrollTop=0;
 }
 function paint(){
@@ -337,7 +337,7 @@ async function load(f){
     for(let i=1;i<=doc.numPages;i++){const c=await(await doc.getPage(i)).getTextContent();pages.push(c.items.map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]})))}
     const r=parseReport(pages);
     if(!r.clients.length)throw new Error('não encontrei clientes; tem de ser a "Agenda de dívidas de clientes" do PHC');
-    const id='t'+Date.now();S.tabs.push({id,file:f.name,report:r});S.active=id;q='';filter='';save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!check(c)&&!wait(c)).length}.`;render();
+    const id='t'+Date.now();const tab={id,file:f.name,report:r};S.tabs.push(tab);S.active=id;q='';filter='';const fresh=markNew(tab);save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!check(c)&&!wait(c)).length}. Entraram em incumprimento: ${fresh.length}.`;render();newAlert(fresh);
   }catch(e){$('#msg').textContent='Não foi possível importar: '+e.message}
 }
 function renderTabs(){

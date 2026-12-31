@@ -15,7 +15,7 @@ main{max-width:1100px;margin:auto;padding:16px}
 .tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.tools input{flex:1;min-width:180px}
 details{background:#fff;border:1px solid #dce4ec;border-radius:10px;margin-bottom:8px}
 summary{cursor:pointer;padding:11px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.n{font-weight:600;margin-right:auto}.cli{display:flex;gap:10px;flex-wrap:wrap;align-items:center;width:100%;text-align:left;padding:11px 14px;margin-bottom:8px;border-color:#dce4ec;border-radius:10px}.cli:hover{background:#e8edf2}
+.n{font-weight:600;margin-right:auto}.cli{display:flex;gap:10px;flex-wrap:wrap;align-items:center;width:100%;text-align:left;padding:11px 14px;margin-bottom:8px;border-color:#dce4ec;border-radius:10px}.cli:hover{background:#e8edf2}.cli.novo{background:#c62828;border-color:#8e1b1b;color:#fff}.cli.novo:hover{background:#b71c1c}.cli.novo .muted{color:#ffdede}.cli.novo .tag{background:#fff;color:#8e1b1b}
 #cli{width:min(1000px,96vw)}.head{display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:2px solid #12395f;padding-bottom:10px;font-size:15px}#cli .body{padding:0}.cmsg{margin:8px 0}.cmsg:empty{display:none}
 .confirm{border:2px solid #e8861c;background:#fff6e8;border-radius:10px;padding:10px 12px;margin:10px 0}#start{width:min(520px,94vw);border-top:8px solid #e8861c}.tot{font-weight:700;font-variant-numeric:tabular-nums;min-width:100px;text-align:right}
 .tag{font-size:12px;border-radius:20px;padding:2px 9px;background:#e8edf2}
@@ -405,6 +405,40 @@ function compare(){
   }
   return res;
 }
+// Entrada em incumprimento: tem agora documentos vencidos e no mapa anterior não tinha nenhum.
+const overdue=c=>sum(c.docs.filter(d=>d.late>0).map(d=>d.val));
+const defaulting=c=>stillOwes(c)&&overdue(c)>0;
+function markNew(tab){
+  const T=orderedTabs(),i=T.indexOf(tab);
+  if(i<1||i!==T.length-1)return [];
+  const before=new Set(T[i-1].report.clients.filter(c=>c.total>0&&overdue(c)>0).map(c=>norm(c.name)));
+  const unseen=new Set(T.slice(0,i).flatMap(t=>(t.novos||[]).filter(x=>!x.seen).map(x=>x.k)));
+  const now=tab.report.clients.filter(defaulting);
+  const fresh=now.filter(c=>!before.has(norm(c.name))).map(c=>({k:key(c),name:c.name,val:overdue(c),days:maxLate(c)}));
+  // Importar outra vez o mapa do mesmo dia mantém no painel quem tinha entrado.
+  const prev=T[i-1],keep=new Set(prev.report.date===tab.report.date?(prev.novos||[]).filter(x=>!x.old).map(x=>x.k):[]);
+  // Um aviso ainda por ver passa para o mapa novo (também quando se importa o mesmo mapa outra vez).
+  tab.novos=[...fresh,...now.filter(c=>before.has(norm(c.name))&&(unseen.has(key(c))||keep.has(key(c)))).map(c=>({k:key(c),name:c.name,val:overdue(c),days:maxLate(c),old:!keep.has(key(c)),seen:!unseen.has(key(c))}))];
+  T.slice(0,i).forEach(t=>(t.novos||[]).forEach(x=>x.seen=true));
+  return fresh;
+}
+const isNew=c=>!!cur().novos?.some(x=>x.k===key(c)&&!x.seen);
+function seeNew(k){
+  let changed=false;
+  S.tabs.forEach(t=>(t.novos||[]).forEach(x=>{if(x.k===k&&!x.seen){x.seen=true;changed=true}}));
+  if(changed)save();
+}
+const newRows=list=>`<div class="scroll"><table><tr><th>Cliente</th><th class="r">Vencido</th><th class="r">Atraso (dias)</th><th></th></tr>${list.map(x=>`<tr><td>${esc(x.name)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.days}</td><td><button data-open="${esc(x.k)}">Abrir</button></td></tr>`).join('')}</table></div>`;
+function bindOpen(d){
+  d.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{const c=cur().report.clients.find(x=>key(x)===b.dataset.open);if(c){d.close();openClient(c)}});
+}
+function newAlert(fresh){
+  if(!fresh.length)return;
+  const d=$('#dlg');
+  d.innerHTML=`<h3>⚠️ ${fresh.length===1?'1 cliente entrou':fresh.length+' clientes entraram'} em incumprimento</h3><p class="muted">Têm documentos vencidos neste mapa e não tinham no anterior. Ficam a vermelho na lista até os abrir.</p>${newRows(fresh)}<div class="row"><button data-close>Fechar</button></div>`;
+  d.querySelector('[data-close]').onclick=()=>d.close();bindOpen(d);
+  if(!d.open)d.showModal();
+}
 function panel(){
   if(!cur()){$('#msg').textContent='Importe primeiro um mapa de dívidas.';return}
   const debt=cur().report.clients.filter(stillOwes),all=sum(debt.map(c=>c.total));
@@ -414,6 +448,7 @@ function panel(){
   const cmp=compare();
   $('#dlg').innerHTML=`<h3>Painel · mapa de ${esc(cur().report.date)}</h3>
   <p>${debt.length} clientes com dívida · <b>${eur(all)}</b> · agenda de hoje: <b>${debt.filter(inAgenda).length}</b> · promessas falhadas: <b>${debt.filter(broken).length}</b></p>
+  <h4>Entraram em incumprimento neste mapa</h4>${cmp?((cur().novos||[]).some(x=>!x.old)?newRows(cur().novos.filter(x=>!x.old)):'<p class="muted">Nenhum cliente novo.</p>'):'<p class="muted">É preciso um mapa anterior para saber quem acabou de entrar.</p>'}
   <h4>Dívida por atraso</h4>${bands.map(([t,v])=>`<div class="band"><span>${t}</span><i style="width:${Math.max(0,v)/max*45}%"></i><b>${eur(v)}</b></div>`).join('')}
   <h4>10 maiores devedores</h4>${table(debt.map(c=>[c.name,c.total]).sort((a,b)=>b[1]-a[1]).slice(0,10))}
   <h4>Comparação com o mapa anterior</h4>${cmp?`<p class="muted">De ${esc(cmp.from)} para ${esc(cmp.to)}. "Saiu do mapa" costuma ser pagamento, mas confirme no PHC.</p>
@@ -422,6 +457,7 @@ function panel(){
   <p><b>Documentos novos: ${cmp.fresh.length} (${eur(sum(cmp.fresh.map(x=>x[1])))})</b></p>${table(cmp.fresh)}`:'<p class="muted">Importe um segundo mapa para ver o que mudou.</p>'}
   <div class="row"><button data-close>Fechar</button></div>`;
   $('#dlg').querySelector('[data-close]').onclick=()=>$('#dlg').close();
+  bindOpen($('#dlg'));
   if(!$('#dlg').open)$('#dlg').showModal();
 }
 function backupWarning(){
@@ -515,13 +551,13 @@ function cycle(c){if(c.total<=0||check(c))return '';const w=wait(c);return w?`<s
 function tags(c){return promiseTag(c)+cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
 function list(){
   const L=visible();
-  $('#list').innerHTML=L.map(c=>`<button class="cli" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span></button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
+  $('#list').innerHTML=L.map(c=>`<button class="cli${isNew(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${isNew(c)?'<span class="tag bad">Entrou em incumprimento</span>':''}<span class="tot">${eur(c.total)}</span></button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
   document.querySelectorAll('#list .cli').forEach((b,i)=>b.onclick=()=>openClient(L[i]));
 }
 let openKey=null;
 const openOne=()=>cur()?.report.clients.find(c=>key(c)===openKey);
 function openClient(c){
-  const d=$('#cli');openKey=key(c);d.days={};paint();
+  const d=$('#cli');openKey=key(c);d.days={};seeNew(openKey);paint();
   if(!d.open)d.showModal();d.scrollTop=0;
 }
 function paint(){
@@ -696,7 +732,7 @@ async function load(f){
     for(let i=1;i<=doc.numPages;i++){const c=await(await doc.getPage(i)).getTextContent();pages.push(c.items.map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]})))}
     const r=parseReport(pages);
     if(!r.clients.length)throw new Error('não encontrei clientes; tem de ser a "Agenda de dívidas de clientes" do PHC');
-    const id='t'+Date.now();S.tabs.push({id,file:f.name,report:r});S.active=id;q='';filter='';save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!check(c)&&!wait(c)).length}.`;render();
+    const id='t'+Date.now();const tab={id,file:f.name,report:r};S.tabs.push(tab);S.active=id;q='';filter='';const fresh=markNew(tab);save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!check(c)&&!wait(c)).length}. Entraram em incumprimento: ${fresh.length}.`;render();newAlert(fresh);
   }catch(e){$('#msg').textContent='Não foi possível importar: '+e.message}
 }
 function renderTabs(){
