@@ -16,15 +16,25 @@ const finalText=()=>['Boa tarde',`Depois de vários contactos e tentativas em qu
 const subjectOf=c=>LEVELS[levelOf(c)][0]+SUBJECT;
 const textOf=c=>{if(levelOf(c)===3)return finalText();const extra=LEVELS[levelOf(c)][1];return extra?[extra,...TEXT]:TEXT};
 const confirmed=c=>!!S.fichas?.[key(c)]||norm(ficha(c).nome)===norm(c.name);
-function extraRows(c){
-  if(!stillOwes(c))return '';
-  return `<div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===levelOf(c)?'selected':''}>${t}</option>`).join('')}</select>${levelOf(c)===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}<span class="muted">muda o assunto e o texto do email</span></div>`;
+// WhatsApp segue o mesmo nível de aviso do email.
+function waText(c){
+  const n=levelOf(c),v=eur(c.total);
+  if(n===3){const [ola,aviso]=finalText();return `${ola}\n\n${aviso}\n\nSaldo pendente: ${v}. Imper Regas`}
+  return n===2?`Bom dia, ${LEVELS[2][1].charAt(0).toLowerCase()+LEVELS[2][1].slice(1)} (${v}). Imper Regas`
+    :`Bom dia, contactamos da Imper Regas sobre a regularização de valores em dívida (${v}).`;
 }
-function bindExtra(d,c,b){
-  const lvl=b.querySelector('.level');
-  if(!lvl)return;
-  lvl.onchange=()=>{(S.levels||(S.levels={}))[key(c)]=+lvl.value;save();refresh(d,c)};
-  const lim=b.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();refresh(d,c)};
+// Janela do aviso: aparece ao escolher WhatsApp ou email (a carta não precisa).
+function avisoPop(c,how){
+  const d=$('#dlg'),n=levelOf(c),wa=how==='wa';
+  d.innerHTML=`<h3>Aviso · ${wa?'WhatsApp':'Email'}</h3><p class="muted">${esc(c.name)} · ${eur(c.total)}</p>
+  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===n?'selected':''}>${t}</option>`).join('')}</select>${n===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}</div>
+  ${wa?'':`<p><b>Assunto:</b> ${esc(subjectOf(c))}</p>`}<div class="preview">${esc(wa?waText(c):textOf(c).join('\n\n'))}</div>
+  <div class="row"><button data-cancel>Cancelar</button><button class="primary" data-next>${wa?'Abrir WhatsApp':'Preparar email'}</button></div>`;
+  d.querySelector('.level').onchange=e=>{(S.levels||(S.levels={}))[key(c)]=+e.target.value;save();avisoPop(c,how)};
+  const lim=d.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();avisoPop(c,how)};
+  d.querySelector('[data-cancel]').onclick=()=>d.close();
+  d.querySelector('[data-next]').onclick=()=>{d.close();notify(c,how)};
+  if(!d.open)d.showModal();
 }
 const orderedTabs=()=>{const iso=t=>t.report.date.split('.').reverse().join('');return [...S.tabs].sort((a,b)=>iso(a).localeCompare(iso(b))||a.id.localeCompare(b.id))};
 function compare(){
