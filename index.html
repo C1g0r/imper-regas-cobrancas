@@ -31,6 +31,7 @@ textarea{width:100%;margin-top:6px}ul{margin:6px 0;padding-left:18px}.muted{colo
 #tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px;border-bottom:2px solid #12395f}
 #tabs span{display:flex}#tabs button{border-radius:8px 8px 0 0;border-bottom:0}#tabs span button+button{border-left:0;padding:7px 8px}#tabs .on button{background:#12395f;color:#fff}
 #nopack{background:#fff6e8;border:2px solid #e8861c;border-radius:10px;padding:10px 12px}#nopack[hidden]{display:none}
+header #update.primary{background:#e8861c;border-color:#e8861c;color:#fff}
 h1 .logo{width:40px;height:40px;border-radius:9px;vertical-align:middle;margin-right:10px}
 .preview{white-space:pre-wrap;background:#eef3f8;border-radius:10px;padding:10px 12px;margin:10px 0;max-height:40vh;overflow:auto}
 #sheet{display:none}
@@ -62,6 +63,7 @@ header,main{display:none}body{background:#fff;color:#000;font-size:11px}#sheet{d
 <details class="menu"><summary>Exportar ▾</summary><div>
 <button id="xls">Excel (.xlsx)</button><button id="pdf">PDF</button><button id="bkp">Cópia completa (.json)</button><button id="exppack">Dados da empresa (assinatura, modelo e clientes)</button><button id="print">Imprimir</button></div></details>
 <button id="today">Hoje</button><button id="panel">Painel</button>
+<button id="update" hidden>Atualizar aplicação</button>
 <button id="install" hidden>Instalar aplicação</button>
 <button id="html">Ativar gravação automática</button></header>
 <main><p id="nopack" hidden>Falta importar os <b>dados da empresa</b>: sem eles a carta e o email não levam o modelo nem a assinatura. Use Importar → Dados da empresa.</p><p id="msg" role="status"></p><nav id="tabs"></nav><div id="app"></div></main>
@@ -815,7 +817,23 @@ if(WEB){
   $('#html').hidden=true;
   const link=(rel,href)=>document.head.append(Object.assign(document.createElement('link'),{rel,href}));
   link('manifest','manifest.webmanifest');link('apple-touch-icon','icon-192.png');
-  navigator.serviceWorker?.register('sw.js');navigator.storage?.persist?.();
+  navigator.storage?.persist?.();
+  // Atualizações: procura ao abrir, ao voltar à janela e de 30 em 30 minutos; o botão força a procura.
+  const VERSION='2272dbe4',up=$('#update'),sw=navigator.serviceWorker;
+  up.hidden=false;up.title='Versão '+VERSION;
+  const newest=async()=>{const t=await (await fetch('versao.txt',{cache:'no-store'})).text();return t.trim()};
+  const check=async()=>{
+    try{const v=await newest();if(v&&v!==VERSION){up.textContent='Nova versão: atualizar';up.classList.add('primary');return true}return false}catch(e){return null}
+  };
+  up.onclick=async()=>{
+    const found=await check();
+    if(found===null)return msg('Sem ligação à internet: não foi possível procurar atualizações.');
+    if(!found)return msg('A aplicação já está atualizada (versão '+VERSION+').');
+    try{const r=await sw?.getRegistration();await r?.update()}catch(e){}
+    location.reload();
+  };
+  sw?.register('sw.js',{updateViaCache:'none'});
+  check();setInterval(check,18e5);addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
   let prompt=null;
   addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt=e;$('#install').hidden=false});
   $('#install').onclick=async()=>{await prompt.prompt();$('#install').hidden=true};

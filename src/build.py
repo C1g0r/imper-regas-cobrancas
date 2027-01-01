@@ -15,10 +15,15 @@ opt = lambda n: (src / n).read_text().replace('</', '<\\/') if (src / n).exists(
 html = html.replace('/*FICHAS*/', (src / 'fichas.js').read_text().split('if(typeof module')[0])
 html = html.replace('/*CARTA*/', (src / 'carta.js').read_text())
 html = html.replace('/*SEED*/null', opt('seed.json')).replace('/*MODELO*/null', opt('modelo.json'))
+import datetime, hashlib
+parts = b''.join((src / n).read_bytes() for n in ('app.html', 'gestao.js', 'trocas.js', 'carta.js', 'fichas.js', 'parser.js', 'sw.js'))
+stamp = hashlib.sha256(parts).hexdigest()[:8]
+html = html.replace('/*VERSAO*/', stamp)
+(src.parent / 'versao.txt').write_text(stamp + '\n')
 (src.parent / 'index.html').write_text(html)
 
 # Aplicação instalável: manifesto e trabalhador de serviço (sem dados privados).
-import hashlib, json
+import json
 root = src.parent
 (root / 'manifest.webmanifest').write_text(json.dumps({
     'name': 'Imper Regas · Cobranças', 'short_name': 'Cobranças', 'lang': 'pt-PT', 'start_url': './', 'scope': './',
