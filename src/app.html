@@ -274,12 +274,17 @@ function extract(c){
   const x=out.length;out+=`xref\n0 ${obj.length+1}\n0000000000 65535 f \n`+off.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<</Size ${obj.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
   return Uint8Array.from(out,ch=>ch.charCodeAt(0));
 }
-function eml(c,to){
+const EMAIL=/^[^@<>"]+@[^@<>"]+\.[^@<>"]+$/;
+const emails=v=>String(v||'').split(/[;,\s]+/).filter(e=>EMAIL.test(e));
+function eml(c,to,cc=[],docs=[]){
   const html='<html><body style="font-family:Arial,sans-serif;font-size:11pt;color:#222">'+textOf(c).map(p=>'<p>'+esc(p).replace(/\n/g,'<br>')+'</p>').join('')+(SIGN.length>100?'<img src="cid:assinatura" width="508" height="201" alt="Imper Regas">':'')+'</body></html>';
   const part=(b,head,data)=>`--${b}\r\n${head.join('\r\n')}\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(data)}\r\n`;
-  return ['X-Unsent: 1','To: '+to.join(', '),`Subject: =?utf-8?B?${utf(subjectOf(c))}?=`,'MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="m"','','--m','Content-Type: multipart/related; boundary="r"','',
+  return ['X-Unsent: 1','To: '+to.join(', '),...(cc.length?['Cc: '+cc.join(', ')]:[]),`Subject: =?utf-8?B?${utf(subjectOf(c))}?=`,'MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="m"','','--m','Content-Type: multipart/related; boundary="r"','',
     part('r',['Content-Type: text/html; charset=utf-8'],utf(html))+(SIGN.length>100?part('r',['Content-Type: image/jpeg; name="assinatura.jpg"','Content-ID: <assinatura>','Content-Disposition: inline'],SIGN):'')+'--r--',
-    part('m',[`Content-Type: application/pdf; name="=?utf-8?B?${utf(fileName(c)+'.pdf')}?="`,`Content-Disposition: attachment; filename*=utf-8''${encodeURIComponent(fileName(c)+'.pdf')}`],b64(pdfOf(c)))+'--m--',''].join('\r\n');
+    part('m',[`Content-Type: application/pdf; name="=?utf-8?B?${utf(fileName(c)+'.pdf')}?="`,`Content-Disposition: attachment; filename*=utf-8''${encodeURIComponent(fileName(c)+'.pdf')}`],b64(pdfOf(c)))+docs.map(f=>{
+      const n=encodeURIComponent(f.name).replace(/['()*]/g,ch=>'%'+ch.charCodeAt(0).toString(16).toUpperCase());
+      return part('m',[`Content-Type: ${/^[\w.+-]+\/[\w.+-]+$/.test(f.type)?f.type:'application/octet-stream'}; name="=?utf-8?B?${utf(f.name)}?="`,`Content-Disposition: attachment; filename*=utf-8''${n}`],b64(f.bytes));
+    }).join('')+'--m--',''].join('\r\n');
 }
 function notify(c,how){
   const f=ficha(c);
@@ -293,10 +298,11 @@ function notify(c,how){
     if(tel.length<11)return say('Escreva primeiro o telemóvel do cliente no campo "Telefone".');
     leaving=Date.now();location.href=`whatsapp://send?phone=${tel}&text=${encodeURIComponent(waText(c))}`;return ask(c,'wa',tel);
   }
-  const to=String(mailOf(c)).split(/[;,\s]+/).filter(e=>/^[^@<>"]+@[^@<>"]+\.[^@<>"]+$/.test(e));
+  const to=emails(mailOf(c)),cc=emails((S.notes[key(c)]||{}).cc);
   if(!to.length)return say('Escreva primeiro o email do cliente no campo "Email".');
-  down('Email '+fileName(c)+'.eml',eml(c,to),'message/rfc822');
-  ask(c,'mail',to.join('; '));
+  const docs=ANEXOS[key(c)]||[];
+  down('Email '+fileName(c)+'.eml',eml(c,to,cc,docs),'message/rfc822');delete ANEXOS[key(c)];
+  ask(c,'mail',to.join('; ')+(cc.length?' · Cc: '+cc.join('; '):'')+(docs.length?' · Anexos: '+docs.map(f=>f.name).join(', '):''));
   msg('Email preparado. Abra o ficheiro descarregado, envie e confirme aqui em cima.');
 }
 const FIELDS=[['num','Número'],['nif','Nº Contribuinte'],['nome','Nome','w'],['morada','Morada','w'],['localidade','Localidade'],['cp','Cód. Postal'],['pais','País'],['telefone','Telefone'],['telemovel','Telemóvel'],['email','e-Mail (separar por ;)','w'],['obs','Observações','w']];

@@ -229,7 +229,7 @@ function merge(d){
   const sig=l=>[l.type,l.result,l.day||l.when,l.to||''].join('|');
   for(const [k,n] of Object.entries(d.notes)){
     const m=S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]});
-    for(const f of ['phone','email','obs'])if(!m[f])m[f]=n[f]||'';
+    for(const f of ['phone','email','cc','obs'])if(!m[f])m[f]=n[f]||'';
     if(!m.promise&&n.promise)m.promise=n.promise;
     const got=new Set(m.log.map(sig));m.log.push(...(n.log||[]).filter(l=>!got.has(sig(l))));
   }
@@ -394,16 +394,40 @@ function waText(c){
     :`Bom dia, contactamos da Imper Regas sobre a regularização de valores em dívida (${v}).`;
 }
 // Janela do aviso: aparece ao escolher WhatsApp ou email (a carta não precisa).
+const ANEXOS={}; // documentos extra do email, só até o email ser preparado
 function avisoPop(c,how){
   const d=$('#dlg'),n=levelOf(c),wa=how==='wa';
   d.innerHTML=`<h3>Aviso · ${wa?'WhatsApp':'Email'}</h3><p class="muted">${esc(c.name)} · ${eur(c.total)}</p>
   <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===n?'selected':''}>${t}</option>`).join('')}</select>${n===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}</div>
-  ${wa?'':`<p><b>Assunto:</b> ${esc(subjectOf(c))}</p>`}<div class="preview">${esc(wa?waText(c):textOf(c).join('\n\n'))}</div>
+  ${wa?'':`<p><b>Assunto:</b> ${esc(subjectOf(c))}</p>`}${wa?'':`<label style="display:block;margin:0 0 8px">Adicionar destinatário em Cc (opcional)<input type="text" class="cc" inputmode="email" autocomplete="off" placeholder="email@exemplo.pt; outro@exemplo.pt" value="${esc((S.notes[key(c)]||{}).cc||'')}" style="display:block;width:100%;box-sizing:border-box;margin-top:4px"></label>`}${wa?'':`<div style="margin:0 0 8px"><label style="display:block">Anexar documentos (opcional)<input type="file" class="docs" multiple style="display:block;margin-top:4px;max-width:100%"></label><div class="lista-docs"></div><p class="muted" style="margin:4px 0">O extrato em PDF já segue sempre em anexo.</p></div>`}<div class="preview">${esc(wa?waText(c):textOf(c).join('\n\n'))}</div>
   <div class="row"><button data-cancel>Cancelar</button><button class="primary" data-next>${wa?'Abrir WhatsApp':'Preparar email'}</button></div>`;
   d.querySelector('.level').onchange=e=>{(S.levels||(S.levels={}))[key(c)]=+e.target.value;save();avisoPop(c,how)};
   const lim=d.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();avisoPop(c,how)};
   d.querySelector('[data-cancel]').onclick=()=>d.close();
-  d.querySelector('[data-next]').onclick=()=>{d.close();notify(c,how)};
+  const cc=d.querySelector('.cc');
+  if(cc)cc.oninput=()=>{const k=key(c);(S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]})).cc=cc.value.trim();save()};
+  const docs=d.querySelector('.docs');
+  if(docs){
+    const k=key(c),box=d.querySelector('.lista-docs');
+    const show=()=>{
+      box.innerHTML=(ANEXOS[k]||[]).map((f,i)=>`<div>📎 ${esc(f.name)} <span class="muted">(${Math.max(1,Math.round(f.bytes.length/1024))} KB)</span> <button type="button" data-rm="${i}" aria-label="Remover anexo">×</button></div>`).join('');
+      box.querySelectorAll('[data-rm]').forEach(x=>x.onclick=()=>{ANEXOS[k].splice(+x.dataset.rm,1);show()});
+    };
+    docs.onchange=async()=>{
+      const go=d.querySelector('[data-next]');go.disabled=true;
+      try{for(const f of [...docs.files])(ANEXOS[k]||(ANEXOS[k]=[])).push({name:f.name,type:f.type,bytes:new Uint8Array(await f.arrayBuffer())})}
+      catch(e){alert('Não foi possível ler um dos documentos.')}
+      docs.value='';go.disabled=false;show();
+    };
+    show();
+  }
+  d.querySelector('[data-cancel]').addEventListener('click',()=>{delete ANEXOS[key(c)]});
+  d.querySelector('[data-next]').onclick=()=>{
+    const bad=cc?cc.value.split(/[;,\s]+/).filter(e=>e&&!EMAIL.test(e)):[];
+    if(bad.length){alert('Endereço em Cc inválido: '+bad.join(', '));return cc.focus()}
+    const mb=(ANEXOS[key(c)]||[]).reduce((s,f)=>s+f.bytes.length,0)/1048576;
+    if(!wa&&mb>15&&!confirm(`Os anexos somam ${Math.round(mb)} MB e o email pode ser recusado. Continuar?`))return;
+    d.close();notify(c,how)};
   if(!d.open)d.showModal();
 }
 const orderedTabs=()=>{const iso=t=>t.report.date.split('.').reverse().join('');return [...S.tabs].sort((a,b)=>iso(a).localeCompare(iso(b))||a.id.localeCompare(b.id))};
@@ -679,12 +703,17 @@ function extract(c){
   const x=out.length;out+=`xref\n0 ${obj.length+1}\n0000000000 65535 f \n`+off.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<</Size ${obj.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
   return Uint8Array.from(out,ch=>ch.charCodeAt(0));
 }
-function eml(c,to){
+const EMAIL=/^[^@<>"]+@[^@<>"]+\.[^@<>"]+$/;
+const emails=v=>String(v||'').split(/[;,\s]+/).filter(e=>EMAIL.test(e));
+function eml(c,to,cc=[],docs=[]){
   const html='<html><body style="font-family:Arial,sans-serif;font-size:11pt;color:#222">'+textOf(c).map(p=>'<p>'+esc(p).replace(/\n/g,'<br>')+'</p>').join('')+(SIGN.length>100?'<img src="cid:assinatura" width="508" height="201" alt="Imper Regas">':'')+'</body></html>';
   const part=(b,head,data)=>`--${b}\r\n${head.join('\r\n')}\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(data)}\r\n`;
-  return ['X-Unsent: 1','To: '+to.join(', '),`Subject: =?utf-8?B?${utf(subjectOf(c))}?=`,'MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="m"','','--m','Content-Type: multipart/related; boundary="r"','',
+  return ['X-Unsent: 1','To: '+to.join(', '),...(cc.length?['Cc: '+cc.join(', ')]:[]),`Subject: =?utf-8?B?${utf(subjectOf(c))}?=`,'MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="m"','','--m','Content-Type: multipart/related; boundary="r"','',
     part('r',['Content-Type: text/html; charset=utf-8'],utf(html))+(SIGN.length>100?part('r',['Content-Type: image/jpeg; name="assinatura.jpg"','Content-ID: <assinatura>','Content-Disposition: inline'],SIGN):'')+'--r--',
-    part('m',[`Content-Type: application/pdf; name="=?utf-8?B?${utf(fileName(c)+'.pdf')}?="`,`Content-Disposition: attachment; filename*=utf-8''${encodeURIComponent(fileName(c)+'.pdf')}`],b64(pdfOf(c)))+'--m--',''].join('\r\n');
+    part('m',[`Content-Type: application/pdf; name="=?utf-8?B?${utf(fileName(c)+'.pdf')}?="`,`Content-Disposition: attachment; filename*=utf-8''${encodeURIComponent(fileName(c)+'.pdf')}`],b64(pdfOf(c)))+docs.map(f=>{
+      const n=encodeURIComponent(f.name).replace(/['()*]/g,ch=>'%'+ch.charCodeAt(0).toString(16).toUpperCase());
+      return part('m',[`Content-Type: ${/^[\w.+-]+\/[\w.+-]+$/.test(f.type)?f.type:'application/octet-stream'}; name="=?utf-8?B?${utf(f.name)}?="`,`Content-Disposition: attachment; filename*=utf-8''${n}`],b64(f.bytes));
+    }).join('')+'--m--',''].join('\r\n');
 }
 function notify(c,how){
   const f=ficha(c);
@@ -698,10 +727,11 @@ function notify(c,how){
     if(tel.length<11)return say('Escreva primeiro o telemóvel do cliente no campo "Telefone".');
     leaving=Date.now();location.href=`whatsapp://send?phone=${tel}&text=${encodeURIComponent(waText(c))}`;return ask(c,'wa',tel);
   }
-  const to=String(mailOf(c)).split(/[;,\s]+/).filter(e=>/^[^@<>"]+@[^@<>"]+\.[^@<>"]+$/.test(e));
+  const to=emails(mailOf(c)),cc=emails((S.notes[key(c)]||{}).cc);
   if(!to.length)return say('Escreva primeiro o email do cliente no campo "Email".');
-  down('Email '+fileName(c)+'.eml',eml(c,to),'message/rfc822');
-  ask(c,'mail',to.join('; '));
+  const docs=ANEXOS[key(c)]||[];
+  down('Email '+fileName(c)+'.eml',eml(c,to,cc,docs),'message/rfc822');delete ANEXOS[key(c)];
+  ask(c,'mail',to.join('; ')+(cc.length?' · Cc: '+cc.join('; '):'')+(docs.length?' · Anexos: '+docs.map(f=>f.name).join(', '):''));
   msg('Email preparado. Abra o ficheiro descarregado, envie e confirme aqui em cima.');
 }
 const FIELDS=[['num','Número'],['nif','Nº Contribuinte'],['nome','Nome','w'],['morada','Morada','w'],['localidade','Localidade'],['cp','Cód. Postal'],['pais','País'],['telefone','Telefone'],['telemovel','Telemóvel'],['email','e-Mail (separar por ;)','w'],['obs','Observações','w']];
@@ -827,7 +857,7 @@ if(WEB){
   link('manifest','manifest.webmanifest');link('apple-touch-icon','icon-192.png');
   navigator.storage?.persist?.();
   // Atualizações: procura ao abrir, ao voltar à janela e de 30 em 30 minutos; o botão força a procura.
-  const VERSION='e75e2843',up=$('#update'),sw=navigator.serviceWorker;
+  const VERSION='322ca487',up=$('#update'),sw=navigator.serviceWorker;
   up.hidden=false;up.title='Versão '+VERSION;
   const newest=async()=>{const t=await (await fetch('versao.txt',{cache:'no-store'})).text();return t.trim()};
   const check=async()=>{

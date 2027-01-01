@@ -24,16 +24,40 @@ function waText(c){
     :`Bom dia, contactamos da Imper Regas sobre a regularização de valores em dívida (${v}).`;
 }
 // Janela do aviso: aparece ao escolher WhatsApp ou email (a carta não precisa).
+const ANEXOS={}; // documentos extra do email, só até o email ser preparado
 function avisoPop(c,how){
   const d=$('#dlg'),n=levelOf(c),wa=how==='wa';
   d.innerHTML=`<h3>Aviso · ${wa?'WhatsApp':'Email'}</h3><p class="muted">${esc(c.name)} · ${eur(c.total)}</p>
   <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===n?'selected':''}>${t}</option>`).join('')}</select>${n===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}</div>
-  ${wa?'':`<p><b>Assunto:</b> ${esc(subjectOf(c))}</p>`}<div class="preview">${esc(wa?waText(c):textOf(c).join('\n\n'))}</div>
+  ${wa?'':`<p><b>Assunto:</b> ${esc(subjectOf(c))}</p>`}${wa?'':`<label style="display:block;margin:0 0 8px">Adicionar destinatário em Cc (opcional)<input type="text" class="cc" inputmode="email" autocomplete="off" placeholder="email@exemplo.pt; outro@exemplo.pt" value="${esc((S.notes[key(c)]||{}).cc||'')}" style="display:block;width:100%;box-sizing:border-box;margin-top:4px"></label>`}${wa?'':`<div style="margin:0 0 8px"><label style="display:block">Anexar documentos (opcional)<input type="file" class="docs" multiple style="display:block;margin-top:4px;max-width:100%"></label><div class="lista-docs"></div><p class="muted" style="margin:4px 0">O extrato em PDF já segue sempre em anexo.</p></div>`}<div class="preview">${esc(wa?waText(c):textOf(c).join('\n\n'))}</div>
   <div class="row"><button data-cancel>Cancelar</button><button class="primary" data-next>${wa?'Abrir WhatsApp':'Preparar email'}</button></div>`;
   d.querySelector('.level').onchange=e=>{(S.levels||(S.levels={}))[key(c)]=+e.target.value;save();avisoPop(c,how)};
   const lim=d.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();avisoPop(c,how)};
   d.querySelector('[data-cancel]').onclick=()=>d.close();
-  d.querySelector('[data-next]').onclick=()=>{d.close();notify(c,how)};
+  const cc=d.querySelector('.cc');
+  if(cc)cc.oninput=()=>{const k=key(c);(S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]})).cc=cc.value.trim();save()};
+  const docs=d.querySelector('.docs');
+  if(docs){
+    const k=key(c),box=d.querySelector('.lista-docs');
+    const show=()=>{
+      box.innerHTML=(ANEXOS[k]||[]).map((f,i)=>`<div>📎 ${esc(f.name)} <span class="muted">(${Math.max(1,Math.round(f.bytes.length/1024))} KB)</span> <button type="button" data-rm="${i}" aria-label="Remover anexo">×</button></div>`).join('');
+      box.querySelectorAll('[data-rm]').forEach(x=>x.onclick=()=>{ANEXOS[k].splice(+x.dataset.rm,1);show()});
+    };
+    docs.onchange=async()=>{
+      const go=d.querySelector('[data-next]');go.disabled=true;
+      try{for(const f of [...docs.files])(ANEXOS[k]||(ANEXOS[k]=[])).push({name:f.name,type:f.type,bytes:new Uint8Array(await f.arrayBuffer())})}
+      catch(e){alert('Não foi possível ler um dos documentos.')}
+      docs.value='';go.disabled=false;show();
+    };
+    show();
+  }
+  d.querySelector('[data-cancel]').addEventListener('click',()=>{delete ANEXOS[key(c)]});
+  d.querySelector('[data-next]').onclick=()=>{
+    const bad=cc?cc.value.split(/[;,\s]+/).filter(e=>e&&!EMAIL.test(e)):[];
+    if(bad.length){alert('Endereço em Cc inválido: '+bad.join(', '));return cc.focus()}
+    const mb=(ANEXOS[key(c)]||[]).reduce((s,f)=>s+f.bytes.length,0)/1048576;
+    if(!wa&&mb>15&&!confirm(`Os anexos somam ${Math.round(mb)} MB e o email pode ser recusado. Continuar?`))return;
+    d.close();notify(c,how)};
   if(!d.open)d.showModal();
 }
 const orderedTabs=()=>{const iso=t=>t.report.date.split('.').reverse().join('');return [...S.tabs].sort((a,b)=>iso(a).localeCompare(iso(b))||a.id.localeCompare(b.id))};
