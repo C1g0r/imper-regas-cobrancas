@@ -160,6 +160,7 @@ function visible(){
   l=l.filter(c=>!filter||filter==='today'||(filter==='debt'?c.total>0:filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c):filter==='due'?c.total>0&&!check(c)&&!wait(c):filter==='wait'?c.total>0&&wait(c)>0:filter==='none'?!contacted(c)&&c.total>0:filter==='letter'?!!last(c,'letter'):filter==='noletter'?!last(c,'letter')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
   if(filter==='today')l=l.filter(inAgenda).sort(agendaSort);
   else if(sort==='total')l.sort((a,b)=>b.total-a.total);else if(sort==='late')l.sort((a,b)=>maxLate(b)-maxLate(a));else l.sort((a,b)=>a.name.localeCompare(b.name,'pt'));
+  l.sort((a,b)=>!!newOf(b)-!!newOf(a)); // novas faturas vencidas no topo, até haver notificação ou validação
   return l;
 }
 function render(){
