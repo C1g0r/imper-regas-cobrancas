@@ -60,7 +60,7 @@ header,main{display:none}body{background:#fff;color:#000;font-size:11px}#sheet{d
 <button id="expcli">Exportar clientes (Excel)</button>
 <button id="fichas">Ver e editar fichas</button></div></details>
 <details class="menu"><summary>Exportar ▾</summary><div>
-<button id="xls">Excel (.xlsx)</button><button id="pdf">PDF</button><button id="bkp">Cópia completa (.json)</button><button id="print">Imprimir</button></div></details>
+<button id="xls">Excel (.xlsx)</button><button id="pdf">PDF</button><button id="bkp">Cópia completa (.json)</button><button id="exppack">Dados da empresa (assinatura, modelo e clientes)</button><button id="print">Imprimir</button></div></details>
 <button id="today">Hoje</button><button id="panel">Painel</button>
 <button id="install" hidden>Instalar aplicação</button>
 <button id="html">Ativar gravação automática</button></header>
@@ -800,6 +800,12 @@ function usePack(p){
 const noPack=()=>{$('#nopack').hidden=!!MODELO};
 try{const p=localStorage.getItem(PACK);if(p)usePack(JSON.parse(p))}catch(e){}
 noPack();
+// O mesmo pacote que se importa, já com os clientes e as fichas alterados neste computador.
+$('#exppack').onclick=()=>{
+  if(!MODELO)return alert('Ainda não há dados da empresa para exportar. Importe-os primeiro.');
+  down('Dados da empresa Imper Regas.json',JSON.stringify({app:PACK,v:1,SIGN:SIGN.length>100?SIGN:'',MODELO,SEED:{...(SEED||{}),lista:lista(),fichas:saved()}}),'application/json');
+  msg('Dados da empresa exportados. O ficheiro tem dados privados: entregue-o só a quem precisa.');
+};
 $('#pack').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;e.target.value='';
   try{const t=await f.text();usePack(JSON.parse(t));localStorage.setItem(PACK,t);noPack();render();msg('Dados da empresa importados e guardados neste computador.')}
