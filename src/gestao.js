@@ -28,14 +28,15 @@ const ANEXOS={}; // documentos extra do email, só até o email ser preparado
 const RASCUNHOS={}; // texto do email alterado à mão, por cliente e nível de aviso
 const draftKey=c=>[key(c),levelOf(c),levelOf(c)===3?deadline():''].join('|');
 const bodyOf=c=>{const t=RASCUNHOS[draftKey(c)];return t&&t.trim()?t:textOf(c).join('\n\n')};
-const ccOf=c=>{const n=S.notes[key(c)]||{},pre=(n.ccpre||[]).filter(e=>CCPRE.includes(e));return [...new Set([...pre,...emails(n.cc)].map(e=>e.toLowerCase()))]};
-let reabrirAviso=null;
+const ccOf=c=>{const n=S.notes[key(c)]||{},pre=(n.ccpre||[]).filter(e=>ccList().includes(e));return [...new Set([...pre,...emails(n.cc)].map(e=>e.toLowerCase()))]};
+let reabrirAviso=null,abaCc=false;
+const ccList=()=>[...new Set([...CCPRE,...(S.ccList||[])].map(e=>e.toLowerCase()))];
 function avisoPop(c,how){
   reabrirAviso=()=>avisoPop(c,how);
   const d=$('#dlg'),n=levelOf(c),wa=how==='wa';
   d.innerHTML=`<h3>Aviso · ${wa?'WhatsApp':'Email'}</h3><p class="muted">${esc(c.name)} · ${eur(c.total)}</p>
   <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===n?'selected':''}>${t}</option>`).join('')}</select>${n===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}</div>
-  ${wa?'':`<p><b>Assunto:</b> ${esc(subjectOf(c))}</p>`}${wa?'':`<fieldset style="border:1px solid #c9d4df;border-radius:8px;margin:0 0 8px;padding:6px 10px"><legend>Adicionar destinatário em Cc (opcional)</legend>${CCPRE.length?CCPRE.map(e=>`<label style="display:block;margin:3px 0"><input type="checkbox" class="ccpre" value="${esc(e)}" ${((S.notes[key(c)]||{}).ccpre||[]).includes(e)?'checked':''}> ${esc(e)}</label>`).join(''):`<p class="muted" style="margin:2px 0 6px">Os contactos da empresa ainda não estão neste computador. Escolha o ficheiro "Dados da empresa Imper Regas.json" mais recente.</p><button type="button" data-pack>Carregar contactos</button>`}<input type="text" class="cc" inputmode="email" autocomplete="off" placeholder="Outro endereço (separar por ;)" aria-label="Outro destinatário em Cc" value="${esc((S.notes[key(c)]||{}).cc||'')}" style="display:block;width:100%;box-sizing:border-box;margin-top:4px"></fieldset>`}${wa?'':`<div style="margin:0 0 8px"><label style="display:block">Anexar documentos (opcional)<input type="file" class="docs" multiple style="display:block;margin-top:4px;max-width:100%"></label><div class="lista-docs"></div><p class="muted" style="margin:4px 0">O extrato em PDF já segue sempre em anexo.</p></div>`}${wa?`<div class="preview">${esc(waText(c))}</div>`:`<label style="display:block;margin:10px 0 0">Texto do email (pode alterar)<textarea class="corpo" rows="12" style="display:block;width:100%;box-sizing:border-box;margin-top:4px;font:inherit;resize:vertical">${esc(bodyOf(c))}</textarea></label><button type="button" data-repor>Repor texto original</button>${SIGN.length>100?'<p class="muted" style="margin:4px 0">A assinatura é acrescentada no fim.</p>':''}`}
+  ${wa?'':`<p><b>Assunto:</b> ${esc(subjectOf(c))}</p>`}${wa?'':`<details class="aba"${abaCc?' open':''}><summary>Adicionar destinatário em Cc (opcional) <span class="n-cc"></span></summary><div>${ccList().map(e=>`<div class="linha-cc"><label><input type="checkbox" class="ccpre" value="${esc(e)}" ${((S.notes[key(c)]||{}).ccpre||[]).includes(e)?'checked':''}> ${esc(e)}</label>${CCPRE.includes(e)?'':`<button type="button" data-tirar="${esc(e)}" aria-label="Retirar da lista">×</button>`}</div>`).join('')||'<p class="muted">A lista está vazia. Escreva ou cole os emails em baixo (separados por ;) e carregue em "Adicionar à lista".</p>'}<div class="novo-cc"><input type="text" class="cc" inputmode="email" autocomplete="off" placeholder="Outro email (separar por ;)" aria-label="Outro destinatário em Cc" value="${esc((S.notes[key(c)]||{}).cc||'')}"><button type="button" data-juntar>Adicionar à lista</button></div>${CCPRE.length?'':'<button type="button" data-pack>Carregar do ficheiro Dados da empresa</button>'}</div></details>`}${wa?'':`<div style="margin:0 0 8px"><label style="display:block">Anexar documentos (opcional)<input type="file" class="docs" multiple style="display:block;margin-top:4px;max-width:100%"></label><div class="lista-docs"></div><p class="muted" style="margin:4px 0">O extrato em PDF já segue sempre em anexo.</p></div>`}${wa?`<div class="preview">${esc(waText(c))}</div>`:`<label style="display:block;margin:10px 0 0">Texto do email (pode alterar)<textarea class="corpo" rows="12" style="display:block;width:100%;box-sizing:border-box;margin-top:4px;font:inherit;resize:vertical">${esc(bodyOf(c))}</textarea></label><button type="button" data-repor>Repor texto original</button>${SIGN.length>100?'<p class="muted" style="margin:4px 0">A assinatura é acrescentada no fim.</p>':''}`}
   <div class="row"><button data-cancel>Cancelar</button><button class="primary" data-next>${wa?'Abrir WhatsApp':'Preparar email'}</button></div>`;
   d.querySelector('.level').onchange=e=>{(S.levels||(S.levels={}))[key(c)]=+e.target.value;save();avisoPop(c,how)};
   const lim=d.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();avisoPop(c,how)};
@@ -50,6 +51,22 @@ function avisoPop(c,how){
   }
   const boxes=[...d.querySelectorAll('.ccpre')];
   boxes.forEach(x=>x.onchange=()=>{const k=key(c);(S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]})).ccpre=boxes.filter(b=>b.checked).map(b=>b.value);save()});
+  const aba=d.querySelector('.aba');
+  if(aba){
+    const nota=()=>{const k=key(c);return S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]})};
+    const conta=()=>{const q=ccOf(c).length;d.querySelector('.n-cc').textContent=q?`· ${q} selecionado${q>1?'s':''}`:''};
+    aba.ontoggle=()=>{abaCc=aba.open};
+    aba.addEventListener('input',conta);aba.addEventListener('change',conta);conta();
+    d.querySelector('[data-juntar]').onclick=()=>{
+      const campo=d.querySelector('.cc'),partes=campo.value.split(/[;,\s]+/).filter(Boolean),bad=partes.filter(e=>!EMAIL.test(e));
+      if(!partes.length)return campo.focus();
+      if(bad.length){alert('Endereço inválido: '+bad.join(', '));return campo.focus()}
+      const novos=partes.map(e=>e.toLowerCase()),n=nota();
+      S.ccList=[...new Set([...(S.ccList||[]),...novos.filter(e=>!CCPRE.includes(e))])];
+      n.ccpre=[...new Set([...(n.ccpre||[]),...novos])];n.cc='';abaCc=true;save();avisoPop(c,how);
+    };
+    d.querySelectorAll('[data-tirar]').forEach(x=>x.onclick=()=>{S.ccList=(S.ccList||[]).filter(e=>e.toLowerCase()!==x.dataset.tirar);abaCc=true;save();avisoPop(c,how)});
+  }
   const docs=d.querySelector('.docs');
   if(docs){
     const k=key(c),box=d.querySelector('.lista-docs');

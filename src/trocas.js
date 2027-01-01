@@ -15,6 +15,7 @@ function merge(d){
   }
   S.levels={...(d.levels||{}),...(S.levels||{})};
   if(!S.deadline&&d.deadline)S.deadline=d.deadline;
+  if(d.ccList)S.ccList=[...new Set([...(S.ccList||[]),...d.ccList])];
   for(const [k,n] of Object.entries(d.notes))if(n.await&&!S.notes[k].await)S.notes[k].await=n.await;
   const F=S.fichas||(S.fichas={});
   for(const [k,f] of Object.entries(d.fichas||{})){const own=F[k]||(F[k]={});for(const [a,v] of Object.entries(f))if(!own[a])own[a]=v}
