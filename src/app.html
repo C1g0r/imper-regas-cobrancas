@@ -179,12 +179,14 @@ const contacted=c=>['call','wa','mail','letter'].some(t=>last(c,t));
 const cls=r=>([...CALL,...MAIL,['Carta enviada','ok'],['WhatsApp enviado','ok']].find(x=>x[0]===r)||[,''])[1];
 const check=c=>c.total<0&&(c.printed==null||Math.abs(c.printed-c.total)>.005);
 const maxLate=c=>Math.max(0,...c.docs.map(d=>d.late));
+// Faturas a negativo e com mais de 1000 dias: dívida em contencioso (provável processo judicial).
+const legal=c=>check(c)&&maxLate(c)>1000,owed=c=>legal(c)?-c.total:c.total;
 let q='',filter='',sort='name';
 function visible(){
   let l=cur().report.clients.filter(c=>(c.name+' '+c.num).toLowerCase().includes(q.toLowerCase()));
-  l=l.filter(c=>!filter||filter==='today'||(filter==='debt'?c.total>0:filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c):filter==='due'?c.total>0&&!check(c)&&!wait(c):filter==='wait'?c.total>0&&wait(c)>0:filter==='none'?!contacted(c)&&c.total>0:filter==='letter'?!!last(c,'letter'):filter==='noletter'?!last(c,'letter')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
+  l=l.filter(c=>!filter||filter==='today'||(filter==='debt'?c.total>0||legal(c):filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c):filter==='due'?c.total>0&&!check(c)&&!wait(c):filter==='wait'?c.total>0&&wait(c)>0:filter==='none'?!contacted(c)&&c.total>0:filter==='letter'?!!last(c,'letter'):filter==='noletter'?!last(c,'letter')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
   if(filter==='today')l=l.filter(inAgenda).sort(agendaSort);
-  else if(sort==='total')l.sort((a,b)=>b.total-a.total);else if(sort==='late')l.sort((a,b)=>maxLate(b)-maxLate(a));else l.sort((a,b)=>a.name.localeCompare(b.name,'pt'));
+  else if(sort==='total')l.sort((a,b)=>owed(b)-owed(a));else if(sort==='late')l.sort((a,b)=>maxLate(b)-maxLate(a));else l.sort((a,b)=>a.name.localeCompare(b.name,'pt'));
   l.sort((a,b)=>!!newOf(b)-!!newOf(a)); // novas faturas vencidas no topo, até haver notificação ou validação
   return l;
 }
@@ -194,20 +196,20 @@ function render(){
   const R=cur().report,sum=R.clients.filter(c=>!check(c)).reduce((s,c)=>s+c.total,0),ok=R.printedTotal!=null&&Math.abs(sum-R.printedTotal)<.01;
   const debt=R.clients.filter(c=>c.total>0),done=debt.filter(contacted).length;
   $('#app').innerHTML=`${backupWarning()}<div class="cards"><div class="card">Total não regularizado<b>${eur(sum)}</b><span class="tag ${ok?'ok':'bad'}">${ok?'Confere com o mapa':'Não confere com o mapa'}</span></div>
-  <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${debt.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>
+  <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${debt.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>${(L=>L.length?`<p class="tag bad">Em contencioso: ${L.length} cliente${L.length>1?'s':''} · ${eur(L.reduce((t,c)=>t+owed(c),0))} (fora do total do mapa)</p>`:'')(R.clients.filter(legal))}
   <div class="tools"><input id="q" placeholder="Procurar cliente ou número" value="${esc(q)}">
-  <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['due','Pode notificar'],['today','Agenda de hoje'],['wait','Em contagem (15 dias)'],['none','Por contactar'],['letter','Carta enviada'],['noletter','Sem carta enviada'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','A verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
+  <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['due','Pode notificar'],['today','Agenda de hoje'],['wait','Em contagem (15 dias)'],['none','Por contactar'],['letter','Carta enviada'],['noletter','Sem carta enviada'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','Contencioso / a verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
   <select id="sort">${[['name','Ordem alfabética'],['total','Maior valor'],['late','Maior atraso']].map(([v,t])=>`<option value="${v}" ${v===sort?'selected':''}>${t}</option>`).join('')}</select></div><div id="list"></div>`;
   $('#q').oninput=e=>{q=e.target.value;list()};$('#filter').onchange=e=>{filter=e.target.value;list()};$('#sort').onchange=e=>{sort=e.target.value;list()};
   list();
   if($('#cli').open)paint();
 }
 function cycle(c){if(c.total<=0||check(c))return '';const w=wait(c);return w?`<span class="tag warn">Nova notificação em ${w} dia${w>1?'s':''}</span>`:(S.notes[key(c)]?.log?.length?'<span class="tag bad">Pode notificar de novo</span>':'')}
-function tags(c){return cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
+function tags(c){return cycle(c)+(legal(c)?'<span class="tag bad">Contencioso</span>':check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
 const creditText=c=>`Cliente com saldo positivo: tem ${eur(-c.total)} a receber`;
 function list(){
   const L=visible();
-  $('#list').innerHTML=L.map(c=>`<button class="cli${newOf(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${newOf(c)?'<span class="tag bad">'+newLabel(newOf(c))+'</span>':''}<span class="tot">${eur(c.total)}</span>${c.total<0?`<span class="saldo" role="img" aria-label="${creditText(c)}" data-tip="${creditText(c)}">!</span>`:''}</button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
+  $('#list').innerHTML=L.map(c=>`<button class="cli${newOf(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${newOf(c)?'<span class="tag bad">'+newLabel(newOf(c))+'</span>':''}<span class="tot">${eur(owed(c))}</span>${c.total<0&&!check(c)?`<span class="saldo" role="img" aria-label="${creditText(c)}" data-tip="${creditText(c)}">!</span>`:''}</button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
   document.querySelectorAll('#list .cli').forEach((b,i)=>b.onclick=()=>openClient(L[i]));
 }
 let openKey=null;
@@ -218,7 +220,7 @@ function openClient(c){
 }
 function paint(){
   const d=$('#cli'),c=openOne();if(!c)return;
-  d.innerHTML=`<div class="head"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${c.total<0?`<span class="tag ok">${creditText(c)}</span>`:''}${tags(c)}<span class="tot">${eur(c.total)}</span><button data-close aria-label="Fechar">×</button></div>${newOf(c)?`<div class="alerta"><strong>${newLabel(newOf(c))}: ${eur(newOf(c).val)}</strong><span>Sai com um contacto válido (chamada efetuada, WhatsApp, email ou carta enviados) ou com a validação.</span><button data-valid>Validar sem notificar</button></div>`:''}<p class="cmsg" role="status"></p><div class="pend"></div><div class="body"></div><div class="row"><button data-close>Fechar</button></div>`;
+  d.innerHTML=`<div class="head"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${c.total<0&&!check(c)?`<span class="tag ok">${creditText(c)}</span>`:''}${tags(c)}<span class="tot">${eur(owed(c))}</span><button data-close aria-label="Fechar">×</button></div>${newOf(c)?`<div class="alerta"><strong>${newLabel(newOf(c))}: ${eur(newOf(c).val)}</strong><span>Sai com um contacto válido (chamada efetuada, WhatsApp, email ou carta enviados) ou com a validação.</span><button data-valid>Validar sem notificar</button></div>`:''}<p class="cmsg" role="status"></p><div class="pend"></div><div class="body"></div><div class="row"><button data-close>Fechar</button></div>`;
   d.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>d.close());
   const v=d.querySelector('[data-valid]');if(v)v.onclick=()=>{if(confirm('Retirar o alerta deste cliente sem registar contacto?')){validateNew(key(c));paint()}};
   body(d,c);
@@ -262,10 +264,10 @@ function printLetter(c){
 }
 function body(d,c){
   const n=note(c),b=d.querySelector('.body');
-  b.innerHTML=`${check(c)?'<p class="tag bad">O mapa não traz um subtotal igual à soma destes documentos. Fica fora do total; confirme no PHC.</p>':''}
+  b.innerHTML=`${legal(c)?'<p class="tag bad">Em contencioso (provável processo judicial): faturas em atraso há mais de 1000 dias. Não entra no total do mapa.</p>':check(c)?'<p class="tag bad">O mapa não traz um subtotal igual à soma destes documentos. Fica fora do total; confirme no PHC.</p>':''}
   <div class="scroll"><table><tr><th>Emissão</th><th>Descrição</th><th class="r">Valor</th><th class="r">Idade</th><th>Vencimento</th><th class="r">Atraso</th><th>Vendedor</th></tr>
   ${c.docs.map(x=>`<tr><td>${x.em}</td><td>${esc(x.desc)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.age}</td><td>${x.due}</td><td class="r">${x.late}</td><td>${esc(x.seller)}</td></tr>`).join('')}
-  <tr><th colspan="2">Total não regularizado</th><th class="r">${eur(c.total)}</th><th colspan="4"></th></tr></table></div>
+  <tr><th colspan="2">Total não regularizado</th><th class="r">${eur(owed(c))}</th><th colspan="4"></th></tr></table></div>
   <div class="contact"><strong>Cliente</strong><button data-go="ficha">Ficha do cliente</button><span class="tag ${complete(ficha(c))?'ok':'warn'}">${complete(ficha(c))?'Ficha completa':'Falta morada na ficha'}</span>${confirmed(c)?'':'<span class="tag bad">Confirmar se é este cliente</span>'}</div>
   ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button class="primary" data-go="letter">Carta (imprimir)</button></div>`:''}
   <div class="contact"><strong>Chamada</strong><input type="date" data-day="call" value="${today()}" aria-label="Dia da chamada">${CALL.map(x=>`<button class="${x[1]}" data-t="call" data-r="${x[0]}">${x[0]}</button>`).join('')}</div>
