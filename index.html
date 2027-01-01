@@ -43,6 +43,7 @@ h1 .logo{width:40px;height:40px;border-radius:9px;vertical-align:middle;margin-r
 .aba{border:1px solid #c9d4df;border-radius:8px;margin:0 0 8px}.aba-t{padding:9px 12px;background:#eef3f8;border-radius:8px 8px 0 0;font-weight:600}#dlg.largo{width:min(860px,94vw)}.emails{display:flex;flex-wrap:wrap;gap:8px}.aba>div{padding:8px 12px}.linha-cc{display:flex;align-items:center;gap:6px;border:1px solid #c9d4df;border-radius:20px;padding:6px 12px;max-width:100%}.linha-cc label{overflow-wrap:anywhere;cursor:pointer}.linha-cc:has(:checked){background:#e3f3ea;border-color:#2e8b57}.linha-cc button{border:0;background:none;padding:0 2px}.novo-cc{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.novo-cc input{flex:1;min-width:180px}
 #hist{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin:10px 0}#hist[hidden]{display:none}#hist button{display:inline-flex;align-items:center;gap:6px}#hist button:disabled{opacity:.4;cursor:default}
 .lim{display:flex;gap:8px;align-items:center;padding:7px 4px}.lim span:first-of-type{flex:1}.lim.todos{border-bottom:1px solid #c9d4df}.lim-lista{max-height:45vh;overflow:auto;margin-bottom:10px}
+.cli{position:relative}.saldo{position:absolute;top:-8px;right:-8px;width:22px;height:22px;border-radius:50%;background:#1565c0;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #fff;cursor:help}.saldo:hover::after{content:attr(data-tip);position:absolute;right:0;top:28px;z-index:5;background:#1c2b3a;color:#fff;font-weight:400;font-size:13px;white-space:nowrap;border-radius:7px;padding:7px 10px}.cli:has(.saldo:hover){z-index:5}
 .preview{white-space:pre-wrap;background:#eef3f8;border-radius:10px;padding:10px 12px;margin:10px 0;max-height:40vh;overflow:auto}
 #sheet{display:none}
 dialog{border:0;border-radius:12px;padding:18px;width:min(680px,94vw);max-height:90vh;box-shadow:0 10px 40px #0006}dialog::backdrop{background:#0007}
@@ -663,9 +664,10 @@ function render(){
 }
 function cycle(c){if(c.total<=0||check(c))return '';const w=wait(c);return w?`<span class="tag warn">Nova notificação em ${w} dia${w>1?'s':''}</span>`:(S.notes[key(c)]?.log?.length?'<span class="tag bad">Pode notificar de novo</span>':'')}
 function tags(c){return cycle(c)+(check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
+const creditText=c=>`Cliente com saldo positivo: tem ${eur(-c.total)} a receber`;
 function list(){
   const L=visible();
-  $('#list').innerHTML=L.map(c=>`<button class="cli${newOf(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${newOf(c)?'<span class="tag bad">'+newLabel(newOf(c))+'</span>':''}<span class="tot">${eur(c.total)}</span></button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
+  $('#list').innerHTML=L.map(c=>`<button class="cli${newOf(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${newOf(c)?'<span class="tag bad">'+newLabel(newOf(c))+'</span>':''}<span class="tot">${eur(c.total)}</span>${c.total<0?`<span class="saldo" role="img" aria-label="${creditText(c)}" data-tip="${creditText(c)}">!</span>`:''}</button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
   document.querySelectorAll('#list .cli').forEach((b,i)=>b.onclick=()=>openClient(L[i]));
 }
 let openKey=null;
@@ -676,7 +678,7 @@ function openClient(c){
 }
 function paint(){
   const d=$('#cli'),c=openOne();if(!c)return;
-  d.innerHTML=`<div class="head"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}<span class="tot">${eur(c.total)}</span><button data-close aria-label="Fechar">×</button></div>${newOf(c)?`<div class="alerta"><strong>${newLabel(newOf(c))}: ${eur(newOf(c).val)}</strong><span>Sai com um contacto válido (chamada efetuada, WhatsApp, email ou carta enviados) ou com a validação.</span><button data-valid>Validar sem notificar</button></div>`:''}<p class="cmsg" role="status"></p><div class="pend"></div><div class="body"></div><div class="row"><button data-close>Fechar</button></div>`;
+  d.innerHTML=`<div class="head"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${c.total<0?`<span class="tag ok">${creditText(c)}</span>`:''}${tags(c)}<span class="tot">${eur(c.total)}</span><button data-close aria-label="Fechar">×</button></div>${newOf(c)?`<div class="alerta"><strong>${newLabel(newOf(c))}: ${eur(newOf(c).val)}</strong><span>Sai com um contacto válido (chamada efetuada, WhatsApp, email ou carta enviados) ou com a validação.</span><button data-valid>Validar sem notificar</button></div>`:''}<p class="cmsg" role="status"></p><div class="pend"></div><div class="body"></div><div class="row"><button data-close>Fechar</button></div>`;
   d.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>d.close());
   const v=d.querySelector('[data-valid]');if(v)v.onclick=()=>{if(confirm('Retirar o alerta deste cliente sem registar contacto?')){validateNew(key(c));paint()}};
   body(d,c);
@@ -917,7 +919,7 @@ if(WEB){
   link('manifest','manifest.webmanifest');link('apple-touch-icon','icon-192.png');
   navigator.storage?.persist?.();
   // Atualizações: procura ao abrir, ao voltar à janela e de 30 em 30 minutos; o botão força a procura.
-  const VERSION='5268acf5',up=$('#update'),sw=navigator.serviceWorker;
+  const VERSION='2533b5d6',up=$('#update'),sw=navigator.serviceWorker;
   up.hidden=false;up.title='Procurar atualizações (versão '+VERSION+')';
   const newest=async()=>{const t=await (await fetch('versao.txt',{cache:'no-store'})).text();return t.trim()};
   const check=async()=>{
