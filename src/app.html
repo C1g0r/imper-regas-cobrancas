@@ -87,7 +87,7 @@ header,main{display:none}body{background:#fff;color:#000;font-size:11px}#sheet{d
 /*CARTA*/
 /*TROCAS*/
 /*GESTAO*/
-let SEED=/*SEED*/null,MODELO=/*MODELO*/null;
+let SEED=/*SEED*/null,MODELO=/*MODELO*/null,CCPRE=/*CCPRE*/[]; // colegas em Cc: só vêm no pacote privado
 const $=s=>document.querySelector(s),KEY='imperregas-cobrancas',PACK='imperregas-pacote';
 // Instalada a partir de um endereço web (ou aberta como ficheiro offline).
 const WEB=location.protocol.startsWith('http');
@@ -276,8 +276,8 @@ function extract(c){
 }
 const EMAIL=/^[^@<>"]+@[^@<>"]+\.[^@<>"]+$/;
 const emails=v=>String(v||'').split(/[;,\s]+/).filter(e=>EMAIL.test(e));
-function eml(c,to,cc=[],docs=[]){
-  const html='<html><body style="font-family:Arial,sans-serif;font-size:11pt;color:#222">'+textOf(c).map(p=>'<p>'+esc(p).replace(/\n/g,'<br>')+'</p>').join('')+(SIGN.length>100?'<img src="cid:assinatura" width="508" height="201" alt="Imper Regas">':'')+'</body></html>';
+function eml(c,to,cc=[],docs=[],body=bodyOf(c)){
+  const html='<html><body style="font-family:Arial,sans-serif;font-size:11pt;color:#222">'+body.split(/\n\s*\n/).map(p=>'<p>'+esc(p).replace(/\n/g,'<br>')+'</p>').join('')+(SIGN.length>100?'<img src="cid:assinatura" width="508" height="201" alt="Imper Regas">':'')+'</body></html>';
   const part=(b,head,data)=>`--${b}\r\n${head.join('\r\n')}\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(data)}\r\n`;
   return ['X-Unsent: 1','To: '+to.join(', '),...(cc.length?['Cc: '+cc.join(', ')]:[]),`Subject: =?utf-8?B?${utf(subjectOf(c))}?=`,'MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="m"','','--m','Content-Type: multipart/related; boundary="r"','',
     part('r',['Content-Type: text/html; charset=utf-8'],utf(html))+(SIGN.length>100?part('r',['Content-Type: image/jpeg; name="assinatura.jpg"','Content-ID: <assinatura>','Content-Disposition: inline'],SIGN):'')+'--r--',
@@ -298,10 +298,10 @@ function notify(c,how){
     if(tel.length<11)return say('Escreva primeiro o telemóvel do cliente no campo "Telefone".');
     leaving=Date.now();location.href=`whatsapp://send?phone=${tel}&text=${encodeURIComponent(waText(c))}`;return ask(c,'wa',tel);
   }
-  const to=emails(mailOf(c)),cc=emails((S.notes[key(c)]||{}).cc);
+  const to=emails(mailOf(c)),cc=ccOf(c);
   if(!to.length)return say('Escreva primeiro o email do cliente no campo "Email".');
   const docs=ANEXOS[key(c)]||[];
-  down('Email '+fileName(c)+'.eml',eml(c,to,cc,docs),'message/rfc822');delete ANEXOS[key(c)];
+  down('Email '+fileName(c)+'.eml',eml(c,to,cc,docs),'message/rfc822');delete ANEXOS[key(c)];delete RASCUNHOS[draftKey(c)];
   ask(c,'mail',to.join('; ')+(cc.length?' · Cc: '+cc.join('; '):'')+(docs.length?' · Anexos: '+docs.map(f=>f.name).join(', '):''));
   msg('Email preparado. Abra o ficheiro descarregado, envie e confirme aqui em cima.');
 }
@@ -406,7 +406,7 @@ $('#html').onclick=saveHtml;
 // Dados privados da empresa: ficam só neste computador, nunca no endereço web.
 function usePack(p){
   if(p?.app!==PACK)throw Error('Este ficheiro não é o pacote de dados da empresa.');
-  if(p.SIGN)SIGN=p.SIGN;if(p.MODELO)MODELO=p.MODELO;if(p.SEED)SEED=p.SEED;
+  if(p.SIGN)SIGN=p.SIGN;if(p.MODELO)MODELO=p.MODELO;if(p.SEED)SEED=p.SEED;if(p.CC)CCPRE=p.CC;
 }
 const noPack=()=>{$('#nopack').hidden=!!MODELO};
 try{const p=localStorage.getItem(PACK);if(p)usePack(JSON.parse(p))}catch(e){}
@@ -414,7 +414,7 @@ noPack();
 // O mesmo pacote que se importa, já com os clientes e as fichas alterados neste computador.
 $('#exppack').onclick=()=>{
   if(!MODELO)return alert('Ainda não há dados da empresa para exportar. Importe-os primeiro.');
-  down('Dados da empresa Imper Regas.json',JSON.stringify({app:PACK,v:1,SIGN:SIGN.length>100?SIGN:'',MODELO,SEED:{...(SEED||{}),lista:lista(),fichas:saved()}}),'application/json');
+  down('Dados da empresa Imper Regas.json',JSON.stringify({app:PACK,v:1,SIGN:SIGN.length>100?SIGN:'',MODELO,CC:CCPRE,SEED:{...(SEED||{}),lista:lista(),fichas:saved()}}),'application/json');
   msg('Dados da empresa exportados. O ficheiro tem dados privados: entregue-o só a quem precisa.');
 };
 $('#pack').onchange=async e=>{

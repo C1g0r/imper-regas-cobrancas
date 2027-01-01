@@ -9,7 +9,7 @@ function merge(d){
   const sig=l=>[l.type,l.result,l.day||l.when,l.to||''].join('|');
   for(const [k,n] of Object.entries(d.notes)){
     const m=S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]});
-    for(const f of ['phone','email','cc','obs'])if(!m[f])m[f]=n[f]||'';
+    for(const f of ['phone','email','cc','ccpre','obs'])if(!m[f])m[f]=n[f]||'';
     if(!m.promise&&n.promise)m.promise=n.promise;
     const got=new Set(m.log.map(sig));m.log.push(...(n.log||[]).filter(l=>!got.has(sig(l))));
   }

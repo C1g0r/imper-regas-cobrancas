@@ -14,7 +14,7 @@ html = html.replace('/*SIGN*/', base64.b64encode(sig.read_bytes()).decode() if s
 opt = lambda n: (src / n).read_text().replace('</', '<\\/') if (src / n).exists() else 'null'
 html = html.replace('/*FICHAS*/', (src / 'fichas.js').read_text().split('if(typeof module')[0])
 html = html.replace('/*CARTA*/', (src / 'carta.js').read_text())
-html = html.replace('/*SEED*/null', opt('seed.json')).replace('/*MODELO*/null', opt('modelo.json'))
+html = html.replace('/*SEED*/null', opt('seed.json')).replace('/*MODELO*/null', opt('modelo.json')).replace('/*CCPRE*/[]', opt('cc.json') if (src / 'cc.json').exists() else '[]')
 import datetime, hashlib
 parts = b''.join((src / n).read_bytes() for n in ('app.html', 'gestao.js', 'trocas.js', 'carta.js', 'fichas.js', 'parser.js', 'sw.js'))
 stamp = hashlib.sha256(parts).hexdigest()[:8]
