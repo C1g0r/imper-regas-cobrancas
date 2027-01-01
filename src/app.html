@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Imper Regas — Cobranças</title>
+<meta name="theme-color" content="#12395f">
 <style>
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Arial,sans-serif;background:#f3f6f9;color:#1c2b3a}
 header{background:#12395f;color:#fff;padding:14px 20px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;border-bottom:4px solid #e8861c}
@@ -28,6 +29,7 @@ table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px}th,t
 textarea{width:100%;margin-top:6px}ul{margin:6px 0;padding-left:18px}.muted{color:#617386}
 #tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px;border-bottom:2px solid #12395f}
 #tabs span{display:flex}#tabs button{border-radius:8px 8px 0 0;border-bottom:0}#tabs span button+button{border-left:0;padding:7px 8px}#tabs .on button{background:#12395f;color:#fff}
+#nopack{background:#fff6e8;border:2px solid #e8861c;border-radius:10px;padding:10px 12px}#nopack[hidden]{display:none}
 .preview{white-space:pre-wrap;background:#eef3f8;border-radius:10px;padding:10px 12px;margin:10px 0;max-height:40vh;overflow:auto}
 #sheet{display:none}
 dialog{border:0;border-radius:12px;padding:18px;width:min(680px,94vw);max-height:90vh;box-shadow:0 10px 40px #0006}dialog::backdrop{background:#0007}
@@ -48,6 +50,7 @@ header,main{display:none}body{background:#fff;color:#000;font-size:11px}#sheet{d
 </style></head><body>
 <header><h1>Imper Regas · Cobranças</h1>
 <details class="menu"><summary>Importar ▾</summary><div>
+<label>Dados da empresa (assinatura, modelo e clientes)<input id="pack" type="file" accept=".json" hidden></label>
 <label>Mapa de dívidas (PDF)<input id="file" type="file" accept=".pdf" hidden></label>
 <label>Recuperar exportação (Excel, PDF ou cópia)<input id="rest" type="file" accept=".xlsx,.pdf,.json" hidden></label></div></details>
 <details class="menu"><summary>Clientes ▾</summary><div>
@@ -57,8 +60,9 @@ header,main{display:none}body{background:#fff;color:#000;font-size:11px}#sheet{d
 <details class="menu"><summary>Exportar ▾</summary><div>
 <button id="xls">Excel (.xlsx)</button><button id="pdf">PDF</button><button id="bkp">Cópia completa (.json)</button><button id="print">Imprimir</button></div></details>
 <button id="today">Hoje</button><button id="panel">Painel</button>
+<button id="install" hidden>Instalar aplicação</button>
 <button id="html">Ativar gravação automática</button></header>
-<main><p id="msg" role="status"></p><nav id="tabs"></nav><div id="app"></div></main>
+<main><p id="nopack" hidden>Falta importar os <b>dados da empresa</b>: sem eles a carta e o email não levam o modelo nem a assinatura. Use Importar → Dados da empresa.</p><p id="msg" role="status"></p><nav id="tabs"></nav><div id="app"></div></main>
 <div id="sheet"></div>
 <dialog id="cli"></dialog>
 <dialog id="dlg"></dialog>
@@ -71,8 +75,10 @@ header,main{display:none}body{background:#fff;color:#000;font-size:11px}#sheet{d
 /*CARTA*/
 /*TROCAS*/
 /*GESTAO*/
-const SEED=/*SEED*/null,MODELO=/*MODELO*/null;
-const $=s=>document.querySelector(s),KEY='imperregas-cobrancas';
+let SEED=/*SEED*/null,MODELO=/*MODELO*/null;
+const $=s=>document.querySelector(s),KEY='imperregas-cobrancas',PACK='imperregas-pacote';
+// Instalada a partir de um endereço web (ou aberta como ficheiro offline).
+const WEB=location.protocol.startsWith('http');
 const SHELL=document.documentElement.cloneNode(true);
 function fix(d){d=d||{};d.notes=d.notes||{};d.tabs=d.tabs||(d.report?[{id:'t0',file:'',report:d.report}]:[]);delete d.report;d.active=d.active||d.tabs[0]?.id||'';d.saved=d.saved||0;return d}
 let inFile=null,inBrowser=null;
@@ -94,7 +100,7 @@ function write(){
 function db(mode,fn){return new Promise((ok,no)=>{const o=indexedDB.open(KEY,1);o.onupgradeneeded=()=>o.result.createObjectStore('h');o.onerror=()=>no(o.error);
   o.onsuccess=()=>{let tx,r;try{tx=o.result.transaction('h',mode);r=fn(tx.objectStore('h'))}catch(e){return no(e)}tx.oncomplete=()=>{o.result.close();ok(r.result)};tx.onerror=tx.onabort=()=>no(tx.error)}})}
 let leaving=0;
-addEventListener('beforeunload',e=>{if(S.saved>fileStamp&&Date.now()-leaving>2000){e.preventDefault();e.returnValue=''}});
+addEventListener('beforeunload',e=>{if(!WEB&&S.saved>fileStamp&&Date.now()-leaving>2000){e.preventDefault();e.returnValue=''}});
 function page(){const c=SHELL.cloneNode(true);c.querySelector('#dados').textContent=JSON.stringify(S).replace(/</g,'\\u003c');return '<!DOCTYPE html>\n'+c.outerHTML}
 async function saveHtml(){
   const name='Cobrancas Imper Regas.html';
@@ -120,7 +126,8 @@ const note=c=>S.notes[key(c)]||(S.notes[key(c)]={phone:'',email:'',obs:'',log:[]
 const dayOf=l=>l.day||(m=>m?'20'+m[3]+'-'+m[2]+'-'+m[1]:'')(String(l.when).match(/^(\d\d)\/(\d\d)\/(\d\d)/));
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const showDay=d=>d.split('-').reverse().join('/');
-const DAYS=15,SIGN='/*SIGN*/';
+const DAYS=15;
+let SIGN='/*SIGN*/';
 const age=l=>Math.round((Date.parse(today())-Date.parse(dayOf(l)))/864e5);
 const recent=l=>age(l)<DAYS;
 const OK=['Chamada efetuada com sucesso','WhatsApp enviado','Email enviado com sucesso','Carta enviada'];
@@ -378,6 +385,29 @@ $('#xls').onclick=needMap(()=>{S.backup=today();save();down(stamp()+'.xlsx',xlsx
 $('#pdf').onclick=needMap(()=>{S.backup=today();save();down(stamp()+'.pdf',reportPdf(),'application/pdf')});
 $('#bkp').onclick=()=>{S.backup=today();save();down('Copia cobrancas.json',JSON.stringify(S),'application/json');render()};
 $('#html').onclick=saveHtml;
+// Dados privados da empresa: ficam só neste computador, nunca no endereço web.
+function usePack(p){
+  if(p?.app!==PACK)throw Error('Este ficheiro não é o pacote de dados da empresa.');
+  if(p.SIGN)SIGN=p.SIGN;if(p.MODELO)MODELO=p.MODELO;if(p.SEED)SEED=p.SEED;
+}
+const noPack=()=>{$('#nopack').hidden=!!MODELO};
+try{const p=localStorage.getItem(PACK);if(p)usePack(JSON.parse(p))}catch(e){}
+noPack();
+$('#pack').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;e.target.value='';
+  try{const t=await f.text();usePack(JSON.parse(t));localStorage.setItem(PACK,t);noPack();render();msg('Dados da empresa importados e guardados neste computador.')}
+  catch(x){msg('Não foi possível importar: '+x.message);alert('Não foi possível importar: '+x.message)}
+};
+if(WEB){
+  $('#html').hidden=true;
+  const link=(rel,href)=>document.head.append(Object.assign(document.createElement('link'),{rel,href}));
+  link('manifest','manifest.webmanifest');link('icon','icon-192.png');link('apple-touch-icon','icon-192.png');
+  navigator.serviceWorker?.register('sw.js');navigator.storage?.persist?.();
+  let prompt=null;
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt=e;$('#install').hidden=false});
+  $('#install').onclick=async()=>{await prompt.prompt();$('#install').hidden=true};
+  addEventListener('appinstalled',()=>{$('#install').hidden=true});
+}
 addEventListener('click',e=>{if(handle&&!allowed&&!e.target.closest('#html,#start,label,input,select,textarea'))handle.requestPermission({mode:'readwrite'}).then(p=>{if(p==='granted'){allowed=true;status();if(S.saved>fileStamp)write()}}).catch(()=>{})},true);
 status();resume();
 $('#cli').onclose=()=>{openKey=null;$('#msg').textContent='';render()};

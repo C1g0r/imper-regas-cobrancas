@@ -16,3 +16,13 @@ html = html.replace('/*FICHAS*/', (src / 'fichas.js').read_text().split('if(type
 html = html.replace('/*CARTA*/', (src / 'carta.js').read_text())
 html = html.replace('/*SEED*/null', opt('seed.json')).replace('/*MODELO*/null', opt('modelo.json'))
 (src.parent / 'index.html').write_text(html)
+
+# Aplicação instalável: manifesto e trabalhador de serviço (sem dados privados).
+import hashlib, json
+root = src.parent
+(root / 'manifest.webmanifest').write_text(json.dumps({
+    'name': 'Imper Regas · Cobranças', 'short_name': 'Cobranças', 'lang': 'pt-PT', 'start_url': './', 'scope': './',
+    'display': 'standalone', 'background_color': '#f5f7f9', 'theme_color': '#12395f',
+    'icons': [{'src': f'icon-{n}.png', 'sizes': f'{n}x{n}', 'type': 'image/png', 'purpose': 'any maskable'} for n in (192, 512)]}, ensure_ascii=False, indent=1))
+version = hashlib.sha256((root / 'index.html').read_bytes()).hexdigest()[:10]
+(root / 'sw.js').write_text((src / 'sw.js').read_text().replace('VERSAO', version))
