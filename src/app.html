@@ -484,6 +484,19 @@ if(WEB){
 }
 addEventListener('click',e=>{if(handle&&!allowed&&!e.target.closest('#html,#start,label,input,select,textarea'))handle.requestPermission({mode:'readwrite'}).then(p=>{if(p==='granted'){allowed=true;status();if(S.saved>fileStamp)write()}}).catch(()=>{})},true);
 status();resume();
+// Clicar fora da janela fecha-a. O aviso inicial (#start) continua a exigir uma escolha.
+for(const d of [$('#cli'),$('#dlg')]){
+  const fora=e=>{const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
+  let começou=false,alterada=false; // um arrasto que começa dentro não fecha
+  d.addEventListener('pointerdown',e=>começou=fora(e));
+  d.addEventListener('input',e=>{if(d.querySelector('[name=morada]'))alterada=true});
+  d.addEventListener('close',()=>alterada=false);
+  d.addEventListener('click',e=>{
+    if(!começou||!fora(e))return;
+    if(alterada&&d.querySelector('[name=morada]')&&!confirm('Sair da ficha sem guardar as alterações?'))return;
+    d.close();
+  });
+}
 $('#cli').onclose=()=>{openKey=null;$('#msg').textContent='';render()};
 $('#mapdate').textContent=cur()?'Mapa em uso: '+cur().report.date:'Ainda não há nenhum mapa importado.';
 $('#start').oncancel=e=>e.preventDefault();
