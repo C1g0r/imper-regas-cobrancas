@@ -11,6 +11,7 @@ function merge(d){
     const m=S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]});
     for(const f of ['phone','email','cc','ccpre','obs'])if(!m[f])m[f]=n[f]||'';
     if(!m.promise&&n.promise)m.promise=n.promise;
+    if(n.reset&&!(m.reset>=n.reset))m.reset=n.reset;
     const got=new Set(m.log.map(sig));m.log.push(...(n.log||[]).filter(l=>!got.has(sig(l))));
   }
   S.levels={...(d.levels||{}),...(S.levels||{})};

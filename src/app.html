@@ -194,9 +194,9 @@ function render(){
   renderTabs();$('#hist').hidden=!cur();
   if(!cur()){$('#app').innerHTML='<div id="drop"><h2>Arraste para aqui o PDF da agenda de dívidas</h2><p class="muted">ou use Menu → Importar. O ficheiro é lido neste computador e não é enviado para lado nenhum.</p></div>';return}
   const R=cur().report,sum=R.clients.filter(c=>!check(c)).reduce((s,c)=>s+c.total,0),ok=R.printedTotal!=null&&Math.abs(sum-R.printedTotal)<.01;
-  const debt=R.clients.filter(c=>c.total>0),done=debt.filter(contacted).length;
+  const debt=R.clients.filter(c=>c.total>0),reach=debt.filter(c=>!legal(c)),done=reach.filter(contacted).length;
   $('#app').innerHTML=`${backupWarning()}<div class="cards"><div class="card">Total não regularizado<b>${eur(sum)}</b><span class="tag ${ok?'ok':'bad'}">${ok?'Confere com o mapa':'Não confere com o mapa'}</span></div>
-  <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${debt.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>${(L=>L.length?`<p class="tag bad">Em contencioso: ${L.length} cliente${L.length>1?'s':''} · ${eur(L.reduce((t,c)=>t+owed(c),0))}</p>`:'')(R.clients.filter(legal))}
+  <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${reach.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>${(L=>L.length?`<p class="tag bad">Em contencioso: ${L.length} cliente${L.length>1?'s':''} · ${eur(L.reduce((t,c)=>t+owed(c),0))}</p>`:'')(R.clients.filter(legal))}
   <div class="tools"><input id="q" placeholder="Procurar cliente ou número" value="${esc(q)}">
   <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['due','Pode notificar'],['today','Agenda de hoje'],['wait','Em contagem (15 dias)'],['none','Por contactar'],['letter','Carta enviada'],['noletter','Sem carta enviada'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','Contencioso / a verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
   <select id="sort">${[['name','Ordem alfabética'],['total','Maior valor'],['late','Maior atraso']].map(([v,t])=>`<option value="${v}" ${v===sort?'selected':''}>${t}</option>`).join('')}</select></div><div id="list"></div>`;
@@ -284,7 +284,7 @@ function body(d,c){
     save();refresh(d,c)});
 }
 function refresh(d,c){
-  const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
+  const dl=cur().report.clients.filter(k=>k.total>0&&!legal(k));$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
   if(d.querySelector('.alerta')&&!newOf(c))d.querySelector('.alerta').remove();
   d.querySelectorAll('.head .tag').forEach(x=>x.remove());d.querySelector('.head .tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c);
 }
@@ -328,11 +328,11 @@ function notify(c,how){
   if(how==='letter'){printLetter(c);return logLetter(c)}
   if(how==='wa'){
     let tel=String(phoneOf(c)).replace(/\D/g,'').replace(/^00/,'');if(tel.length===9)tel='351'+tel;
-    if(tel.length<11)return say('Escreva primeiro o telemóvel do cliente no campo "Telefone".');
+    if(tel.length<11)return say('Este cliente não tem telemóvel. Abra "Ficha do cliente" e preencha o campo "Telemóvel".');
     leaving=Date.now();location.href=`whatsapp://send?phone=${tel}&text=${encodeURIComponent(waText(c))}`;return ask(c,'wa',tel);
   }
   const to=emails(mailOf(c)),cc=ccOf(c);
-  if(!to.length)return say('Escreva primeiro o email do cliente no campo "Email".');
+  if(!to.length)return say('Este cliente não tem email. Abra "Ficha do cliente" e preencha o campo "e-Mail".');
   const docs=ANEXOS[key(c)]||[];
   down('Email '+fileName(c)+'.eml',eml(c,to,cc,docs),'message/rfc822');delete ANEXOS[key(c)];delete RASCUNHOS[draftKey(c)];
   ask(c,'mail',to.join('; ')+(cc.length?' · Cc: '+cc.join('; '):'')+(docs.length?' · Anexos: '+docs.map(f=>f.name).join(', '):''));
@@ -393,7 +393,7 @@ async function load(f){
     for(let i=1;i<=doc.numPages;i++){const c=await(await doc.getPage(i)).getTextContent();pages.push(c.items.map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]})))}
     const r=parseReport(pages);
     if(!r.clients.length)throw new Error('não encontrei clientes; tem de ser a "Agenda de dívidas de clientes" do PHC');
-    const id='t'+Date.now();const tab={id,file:f.name,report:r};S.tabs.push(tab);S.active=id;q='';filter='';const fresh=markNew(tab);save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&!legal(c)&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!check(c)&&!wait(c)).length}. Com novo incumprimento: ${fresh.length}.`;render();newAlert(fresh);
+    const id='t'+Date.now();const tab={id,file:f.name,report:r};S.tabs.push(tab);S.active=id;q='';filter='';const fresh=markNew(tab);resetLevels(tab);save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&!legal(c)&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!legal(c)&&!wait(c)).length}. Com novo incumprimento: ${fresh.length}.`;render();newAlert(fresh);
   }catch(e){$('#msg').textContent='Não foi possível importar: '+e.message}
 }
 function renderTabs(){
@@ -407,7 +407,7 @@ function sheet(){
   if(!cur()){$('#sheet').innerHTML='';return}
   const R=cur().report,note_=c=>S.notes[key(c)]||{},has=c=>{const n=note_(c);return !!(n.log?.length||n.obs||n.email||n.phone)};
   const all=[...R.clients].sort((a,b)=>a.name.localeCompare(b.name,'pt'));
-  const info=all.filter(has),done=all.filter(c=>c.total>0&&contacted(c)),debt=all.filter(c=>c.total>0),todo=debt.filter(c=>!contacted(c)&&!legal(c));
+  const info=all.filter(has),debt=all.filter(c=>c.total>0&&!legal(c)),done=debt.filter(contacted),todo=debt.filter(c=>!contacted(c));
   const name=c=>`${esc(c.name)}${c.num?' (nº '+esc(c.num)+')':''}`;
   const tries=(c,t)=>(note_(c).log||[]).filter(l=>l.type===t).sort((a,b)=>dayOf(a).localeCompare(dayOf(b))).map(l=>`<div>${esc(dayOf(l)?showDay(dayOf(l)):l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''}</div>`).join('')||'—';
   $('#sheet').innerHTML=`<h2>Imper Regas · Registo de contactos a clientes</h2><div>Mapa de ${esc(R.date)} · Impresso em ${showDay(today())} · Contactados ${done.length} de ${debt.length} clientes com dívida</div>

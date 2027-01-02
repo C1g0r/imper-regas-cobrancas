@@ -238,6 +238,7 @@ function merge(d){
     const m=S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]});
     for(const f of ['phone','email','cc','ccpre','obs'])if(!m[f])m[f]=n[f]||'';
     if(!m.promise&&n.promise)m.promise=n.promise;
+    if(n.reset&&!(m.reset>=n.reset))m.reset=n.reset;
     const got=new Set(m.log.map(sig));m.log.push(...(n.log||[]).filter(l=>!got.has(sig(l))));
   }
   S.levels={...(d.levels||{}),...(S.levels||{})};
@@ -383,12 +384,24 @@ const triedToday=c=>(S.notes[key(c)]?.log||[]).some(l=>dayOf(l)===today());
 const inAgenda=c=>stillOwes(c)&&!triedToday(c)&&!wait(c);
 const agendaSort=(a,b)=>b.total-a.total||maxLate(b)-maxLate(a);
 // Nível seguinte: 1 + número de dias diferentes em que já seguiu um aviso escrito.
-const autoLevel=c=>Math.min(3,1+new Set((S.notes[key(c)]?.log||[]).filter(l=>['Email enviado com sucesso','Carta enviada'].includes(l.result)).map(dayOf)).size);
+const autoLevel=c=>{const n=S.notes[key(c)]||{};return Math.min(3,1+new Set((n.log||[]).filter(l=>['Email enviado com sucesso','Carta enviada'].includes(l.result)&&!(n.reset&&dayOf(l)<=n.reset)).map(dayOf)).size)};
+// Quem devia no mapa anterior e no mais recente já não deve volta ao 1.º lembrete.
+function resetLevels(tab){
+  const T=orderedTabs(),i=T.indexOf(tab);
+  if(i!==T.length-1)return;
+  const ref=[...T.slice(0,i)].reverse().find(x=>x.report.date!==tab.report.date);
+  if(!ref)return;
+  const owes=c=>c.total>0||check(c),day=tab.report.date.split('.').reverse().join('-');
+  const still=new Set(tab.report.clients.filter(owes).flatMap(c=>[key(c),norm(c.name)]));
+  ref.report.clients.filter(c=>owes(c)&&!still.has(key(c))&&!still.has(norm(c.name))).forEach(c=>{
+    const k=key(c);if(S.notes[k])S.notes[k].reset=day;if(S.levels)delete S.levels[k];
+  });
+}
 const levelOf=c=>S.levels?.[key(c)]||autoLevel(c);
 const LEVELS={1:['',''],2:['2.º aviso - ','Voltamos ao seu contacto por continuarem por regularizar os valores já comunicados.'],3:['Aviso final - ','']};
 const addDays=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
-// Data limite do aviso final: a escolhida (ou 08/01/2027); se já passou, hoje + 8 dias.
-const deadline=()=>{const d=S.deadline||'2027-01-08';return d>today()?d:addDays(today(),8)};
+// Data limite do aviso final: hoje + 8 dias. Uma data escolhida à mão vale nesse dia e enquanto der pelo menos 8 dias.
+const deadline=()=>{const d=S.deadline,min=addDays(today(),8);return d&&d>today()&&(S.deadlineDay===today()||d>=min)?d:min};
 const longDay=d=>new Date(d+'T12:00:00').toLocaleDateString('pt-PT',{day:'numeric',month:'long'});
 const finalText=()=>['Boa tarde',`Depois de vários contactos e tentativas em que não se conseguiu efetuar a cobrança do saldo pendente, venho informar que se até ao próximo dia ${longDay(deadline())} não se regularizar o saldo pendente a Imper Regas passará a emitir juros à taxa comercial em vigor e recorrerá à via judicial para cobro do respetivo saldo.`,'Envio em anexo o extrato de faturas pendentes','Atentamente,'];
 const subjectOf=c=>LEVELS[levelOf(c)][0]+SUBJECT;
@@ -413,11 +426,11 @@ function avisoPop(c,how){
   reabrirAviso=()=>avisoPop(c,how);
   const d=$('#dlg'),n=levelOf(c),wa=how==='wa';
   d.innerHTML=`<h3>Aviso · ${wa?'WhatsApp':'Email'}</h3><p class="muted">${esc(c.name)} · ${eur(c.total)}</p>
-  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===n?'selected':''}>${t}</option>`).join('')}</select>${n===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}</div>
+  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===n?'selected':''}>${t}</option>`).join('')}</select>${n===3?`<label>Regularizar até <input type="date" class="deadline" min="${addDays(today(),1)}" value="${deadline()}"></label>`:''}</div>
   ${wa?'':`<p><b>Assunto:</b> ${esc(subjectOf(c))}</p>`}${wa?'':`<div class="aba"><div class="aba-t">Adicionar destinatário em Cc (opcional) <span class="n-cc"></span></div><div><div class="emails">${ccList().map(e=>`<div class="linha-cc"><label><input type="checkbox" class="ccpre" value="${esc(e)}" ${((S.notes[key(c)]||{}).ccpre||[]).includes(e)?'checked':''}> ${esc(e)}</label>${CCPRE.includes(e)?'':`<button type="button" data-tirar="${esc(e)}" aria-label="Retirar da lista">×</button>`}</div>`).join('')||'<p class="muted">A lista está vazia. Escreva ou cole os emails em baixo (separados por ;) e carregue em "Adicionar à lista".</p>'}</div><div class="novo-cc"><input type="text" class="cc" inputmode="email" autocomplete="off" placeholder="Outro email (separar por ;)" aria-label="Outro destinatário em Cc" value="${esc((S.notes[key(c)]||{}).cc||'')}"><button type="button" data-juntar>Adicionar à lista</button></div></div></div>`}${wa?'':`<div style="margin:0 0 8px"><label style="display:block">Anexar documentos (opcional)<input type="file" class="docs" multiple style="display:block;margin-top:4px;max-width:100%"></label><div class="lista-docs"></div><p class="muted" style="margin:4px 0">O extrato em PDF já segue sempre em anexo.</p></div>`}${wa?`<div class="preview">${esc(waText(c))}</div>`:`<label style="display:block;margin:10px 0 0">Texto do email (pode alterar)<textarea class="corpo" rows="12" style="display:block;width:100%;box-sizing:border-box;margin-top:4px;font:inherit;resize:vertical">${esc(bodyOf(c))}</textarea></label><button type="button" data-repor>Repor texto original</button>${SIGN.length>100?'<p class="muted" style="margin:4px 0">A assinatura é acrescentada no fim.</p>':''}`}
   <div class="row"><button data-cancel>Cancelar</button><button class="primary" data-next>${wa?'Abrir WhatsApp':'Preparar email'}</button></div>`;
   d.querySelector('.level').onchange=e=>{(S.levels||(S.levels={}))[key(c)]=+e.target.value;save();avisoPop(c,how)};
-  const lim=d.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();avisoPop(c,how)};
+  const lim=d.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;S.deadlineDay=today();save();avisoPop(c,how)};
   d.querySelector('[data-cancel]').onclick=()=>d.close();
   const cc=d.querySelector('.cc');
   if(cc)cc.oninput=()=>{const k=key(c);(S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]})).cc=cc.value.trim();save()};
@@ -655,9 +668,9 @@ function render(){
   renderTabs();$('#hist').hidden=!cur();
   if(!cur()){$('#app').innerHTML='<div id="drop"><h2>Arraste para aqui o PDF da agenda de dívidas</h2><p class="muted">ou use Menu → Importar. O ficheiro é lido neste computador e não é enviado para lado nenhum.</p></div>';return}
   const R=cur().report,sum=R.clients.filter(c=>!check(c)).reduce((s,c)=>s+c.total,0),ok=R.printedTotal!=null&&Math.abs(sum-R.printedTotal)<.01;
-  const debt=R.clients.filter(c=>c.total>0),done=debt.filter(contacted).length;
+  const debt=R.clients.filter(c=>c.total>0),reach=debt.filter(c=>!legal(c)),done=reach.filter(contacted).length;
   $('#app').innerHTML=`${backupWarning()}<div class="cards"><div class="card">Total não regularizado<b>${eur(sum)}</b><span class="tag ${ok?'ok':'bad'}">${ok?'Confere com o mapa':'Não confere com o mapa'}</span></div>
-  <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${debt.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>${(L=>L.length?`<p class="tag bad">Em contencioso: ${L.length} cliente${L.length>1?'s':''} · ${eur(L.reduce((t,c)=>t+owed(c),0))}</p>`:'')(R.clients.filter(legal))}
+  <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${reach.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>${(L=>L.length?`<p class="tag bad">Em contencioso: ${L.length} cliente${L.length>1?'s':''} · ${eur(L.reduce((t,c)=>t+owed(c),0))}</p>`:'')(R.clients.filter(legal))}
   <div class="tools"><input id="q" placeholder="Procurar cliente ou número" value="${esc(q)}">
   <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['due','Pode notificar'],['today','Agenda de hoje'],['wait','Em contagem (15 dias)'],['none','Por contactar'],['letter','Carta enviada'],['noletter','Sem carta enviada'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','Contencioso / a verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
   <select id="sort">${[['name','Ordem alfabética'],['total','Maior valor'],['late','Maior atraso']].map(([v,t])=>`<option value="${v}" ${v===sort?'selected':''}>${t}</option>`).join('')}</select></div><div id="list"></div>`;
@@ -745,7 +758,7 @@ function body(d,c){
     save();refresh(d,c)});
 }
 function refresh(d,c){
-  const dl=cur().report.clients.filter(k=>k.total>0);$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
+  const dl=cur().report.clients.filter(k=>k.total>0&&!legal(k));$('#done').textContent=`${dl.filter(contacted).length} de ${dl.length}`;
   if(d.querySelector('.alerta')&&!newOf(c))d.querySelector('.alerta').remove();
   d.querySelectorAll('.head .tag').forEach(x=>x.remove());d.querySelector('.head .tot').insertAdjacentHTML('beforebegin',tags(c));body(d,c);
 }
@@ -789,11 +802,11 @@ function notify(c,how){
   if(how==='letter'){printLetter(c);return logLetter(c)}
   if(how==='wa'){
     let tel=String(phoneOf(c)).replace(/\D/g,'').replace(/^00/,'');if(tel.length===9)tel='351'+tel;
-    if(tel.length<11)return say('Escreva primeiro o telemóvel do cliente no campo "Telefone".');
+    if(tel.length<11)return say('Este cliente não tem telemóvel. Abra "Ficha do cliente" e preencha o campo "Telemóvel".');
     leaving=Date.now();location.href=`whatsapp://send?phone=${tel}&text=${encodeURIComponent(waText(c))}`;return ask(c,'wa',tel);
   }
   const to=emails(mailOf(c)),cc=ccOf(c);
-  if(!to.length)return say('Escreva primeiro o email do cliente no campo "Email".');
+  if(!to.length)return say('Este cliente não tem email. Abra "Ficha do cliente" e preencha o campo "e-Mail".');
   const docs=ANEXOS[key(c)]||[];
   down('Email '+fileName(c)+'.eml',eml(c,to,cc,docs),'message/rfc822');delete ANEXOS[key(c)];delete RASCUNHOS[draftKey(c)];
   ask(c,'mail',to.join('; ')+(cc.length?' · Cc: '+cc.join('; '):'')+(docs.length?' · Anexos: '+docs.map(f=>f.name).join(', '):''));
@@ -854,7 +867,7 @@ async function load(f){
     for(let i=1;i<=doc.numPages;i++){const c=await(await doc.getPage(i)).getTextContent();pages.push(c.items.map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]})))}
     const r=parseReport(pages);
     if(!r.clients.length)throw new Error('não encontrei clientes; tem de ser a "Agenda de dívidas de clientes" do PHC');
-    const id='t'+Date.now();const tab={id,file:f.name,report:r};S.tabs.push(tab);S.active=id;q='';filter='';const fresh=markNew(tab);save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&!legal(c)&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!check(c)&&!wait(c)).length}. Com novo incumprimento: ${fresh.length}.`;render();newAlert(fresh);
+    const id='t'+Date.now();const tab={id,file:f.name,report:r};S.tabs.push(tab);S.active=id;q='';filter='';const fresh=markNew(tab);resetLevels(tab);save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&!legal(c)&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!legal(c)&&!wait(c)).length}. Com novo incumprimento: ${fresh.length}.`;render();newAlert(fresh);
   }catch(e){$('#msg').textContent='Não foi possível importar: '+e.message}
 }
 function renderTabs(){
@@ -868,7 +881,7 @@ function sheet(){
   if(!cur()){$('#sheet').innerHTML='';return}
   const R=cur().report,note_=c=>S.notes[key(c)]||{},has=c=>{const n=note_(c);return !!(n.log?.length||n.obs||n.email||n.phone)};
   const all=[...R.clients].sort((a,b)=>a.name.localeCompare(b.name,'pt'));
-  const info=all.filter(has),done=all.filter(c=>c.total>0&&contacted(c)),debt=all.filter(c=>c.total>0),todo=debt.filter(c=>!contacted(c)&&!legal(c));
+  const info=all.filter(has),debt=all.filter(c=>c.total>0&&!legal(c)),done=debt.filter(contacted),todo=debt.filter(c=>!contacted(c));
   const name=c=>`${esc(c.name)}${c.num?' (nº '+esc(c.num)+')':''}`;
   const tries=(c,t)=>(note_(c).log||[]).filter(l=>l.type===t).sort((a,b)=>dayOf(a).localeCompare(dayOf(b))).map(l=>`<div>${esc(dayOf(l)?showDay(dayOf(l)):l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''}</div>`).join('')||'—';
   $('#sheet').innerHTML=`<h2>Imper Regas · Registo de contactos a clientes</h2><div>Mapa de ${esc(R.date)} · Impresso em ${showDay(today())} · Contactados ${done.length} de ${debt.length} clientes com dívida</div>
@@ -922,7 +935,7 @@ if(WEB){
   link('manifest','manifest.webmanifest');link('apple-touch-icon','icon-192.png');
   navigator.storage?.persist?.();
   // Atualizações: procura ao abrir, ao voltar à janela e de 30 em 30 minutos; o botão força a procura.
-  const VERSION='78e57060',up=$('#update'),sw=navigator.serviceWorker;
+  const VERSION='2167131f',up=$('#update'),sw=navigator.serviceWorker;
   up.hidden=false;up.title='Procurar atualizações (versão '+VERSION+')';
   const newest=async()=>{const t=await (await fetch('versao.txt',{cache:'no-store'})).text();return t.trim()};
   const check=async()=>{

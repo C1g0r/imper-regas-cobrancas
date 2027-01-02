@@ -5,12 +5,24 @@ const triedToday=c=>(S.notes[key(c)]?.log||[]).some(l=>dayOf(l)===today());
 const inAgenda=c=>stillOwes(c)&&!triedToday(c)&&!wait(c);
 const agendaSort=(a,b)=>b.total-a.total||maxLate(b)-maxLate(a);
 // Nível seguinte: 1 + número de dias diferentes em que já seguiu um aviso escrito.
-const autoLevel=c=>Math.min(3,1+new Set((S.notes[key(c)]?.log||[]).filter(l=>['Email enviado com sucesso','Carta enviada'].includes(l.result)).map(dayOf)).size);
+const autoLevel=c=>{const n=S.notes[key(c)]||{};return Math.min(3,1+new Set((n.log||[]).filter(l=>['Email enviado com sucesso','Carta enviada'].includes(l.result)&&!(n.reset&&dayOf(l)<=n.reset)).map(dayOf)).size)};
+// Quem devia no mapa anterior e no mais recente já não deve volta ao 1.º lembrete.
+function resetLevels(tab){
+  const T=orderedTabs(),i=T.indexOf(tab);
+  if(i!==T.length-1)return;
+  const ref=[...T.slice(0,i)].reverse().find(x=>x.report.date!==tab.report.date);
+  if(!ref)return;
+  const owes=c=>c.total>0||check(c),day=tab.report.date.split('.').reverse().join('-');
+  const still=new Set(tab.report.clients.filter(owes).flatMap(c=>[key(c),norm(c.name)]));
+  ref.report.clients.filter(c=>owes(c)&&!still.has(key(c))&&!still.has(norm(c.name))).forEach(c=>{
+    const k=key(c);if(S.notes[k])S.notes[k].reset=day;if(S.levels)delete S.levels[k];
+  });
+}
 const levelOf=c=>S.levels?.[key(c)]||autoLevel(c);
 const LEVELS={1:['',''],2:['2.º aviso - ','Voltamos ao seu contacto por continuarem por regularizar os valores já comunicados.'],3:['Aviso final - ','']};
 const addDays=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
-// Data limite do aviso final: a escolhida (ou 08/01/2027); se já passou, hoje + 8 dias.
-const deadline=()=>{const d=S.deadline||'2027-01-08';return d>today()?d:addDays(today(),8)};
+// Data limite do aviso final: hoje + 8 dias. Uma data escolhida à mão vale nesse dia e enquanto der pelo menos 8 dias.
+const deadline=()=>{const d=S.deadline,min=addDays(today(),8);return d&&d>today()&&(S.deadlineDay===today()||d>=min)?d:min};
 const longDay=d=>new Date(d+'T12:00:00').toLocaleDateString('pt-PT',{day:'numeric',month:'long'});
 const finalText=()=>['Boa tarde',`Depois de vários contactos e tentativas em que não se conseguiu efetuar a cobrança do saldo pendente, venho informar que se até ao próximo dia ${longDay(deadline())} não se regularizar o saldo pendente a Imper Regas passará a emitir juros à taxa comercial em vigor e recorrerá à via judicial para cobro do respetivo saldo.`,'Envio em anexo o extrato de faturas pendentes','Atentamente,'];
 const subjectOf=c=>LEVELS[levelOf(c)][0]+SUBJECT;
@@ -35,11 +47,11 @@ function avisoPop(c,how){
   reabrirAviso=()=>avisoPop(c,how);
   const d=$('#dlg'),n=levelOf(c),wa=how==='wa';
   d.innerHTML=`<h3>Aviso · ${wa?'WhatsApp':'Email'}</h3><p class="muted">${esc(c.name)} · ${eur(c.total)}</p>
-  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===n?'selected':''}>${t}</option>`).join('')}</select>${n===3?`<label>Regularizar até <input type="date" class="deadline" value="${deadline()}"></label>`:''}</div>
+  <div class="contact"><strong>Aviso</strong><select class="level" aria-label="Nível do aviso">${[[1,'1.º lembrete'],[2,'2.º aviso'],[3,'Aviso final']].map(([v,t])=>`<option value="${v}" ${v===n?'selected':''}>${t}</option>`).join('')}</select>${n===3?`<label>Regularizar até <input type="date" class="deadline" min="${addDays(today(),1)}" value="${deadline()}"></label>`:''}</div>
   ${wa?'':`<p><b>Assunto:</b> ${esc(subjectOf(c))}</p>`}${wa?'':`<div class="aba"><div class="aba-t">Adicionar destinatário em Cc (opcional) <span class="n-cc"></span></div><div><div class="emails">${ccList().map(e=>`<div class="linha-cc"><label><input type="checkbox" class="ccpre" value="${esc(e)}" ${((S.notes[key(c)]||{}).ccpre||[]).includes(e)?'checked':''}> ${esc(e)}</label>${CCPRE.includes(e)?'':`<button type="button" data-tirar="${esc(e)}" aria-label="Retirar da lista">×</button>`}</div>`).join('')||'<p class="muted">A lista está vazia. Escreva ou cole os emails em baixo (separados por ;) e carregue em "Adicionar à lista".</p>'}</div><div class="novo-cc"><input type="text" class="cc" inputmode="email" autocomplete="off" placeholder="Outro email (separar por ;)" aria-label="Outro destinatário em Cc" value="${esc((S.notes[key(c)]||{}).cc||'')}"><button type="button" data-juntar>Adicionar à lista</button></div></div></div>`}${wa?'':`<div style="margin:0 0 8px"><label style="display:block">Anexar documentos (opcional)<input type="file" class="docs" multiple style="display:block;margin-top:4px;max-width:100%"></label><div class="lista-docs"></div><p class="muted" style="margin:4px 0">O extrato em PDF já segue sempre em anexo.</p></div>`}${wa?`<div class="preview">${esc(waText(c))}</div>`:`<label style="display:block;margin:10px 0 0">Texto do email (pode alterar)<textarea class="corpo" rows="12" style="display:block;width:100%;box-sizing:border-box;margin-top:4px;font:inherit;resize:vertical">${esc(bodyOf(c))}</textarea></label><button type="button" data-repor>Repor texto original</button>${SIGN.length>100?'<p class="muted" style="margin:4px 0">A assinatura é acrescentada no fim.</p>':''}`}
   <div class="row"><button data-cancel>Cancelar</button><button class="primary" data-next>${wa?'Abrir WhatsApp':'Preparar email'}</button></div>`;
   d.querySelector('.level').onchange=e=>{(S.levels||(S.levels={}))[key(c)]=+e.target.value;save();avisoPop(c,how)};
-  const lim=d.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;save();avisoPop(c,how)};
+  const lim=d.querySelector('.deadline');if(lim)lim.onchange=()=>{S.deadline=lim.value;S.deadlineDay=today();save();avisoPop(c,how)};
   d.querySelector('[data-cancel]').onclick=()=>d.close();
   const cc=d.querySelector('.cc');
   if(cc)cc.oninput=()=>{const k=key(c);(S.notes[k]||(S.notes[k]={phone:'',email:'',obs:'',log:[]})).cc=cc.value.trim();save()};
