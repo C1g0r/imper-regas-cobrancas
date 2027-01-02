@@ -99,7 +99,7 @@ const HEAD=['Nº','Cliente','Valor em dívida','Telefone','Chamadas','Email cont
 function rowsOf(){
   return [...cur().report.clients].sort((a,b)=>a.name.localeCompare(b.name,'pt')).map(c=>{
     const n=S.notes[key(c)]||{},tries=(...t)=>(n.log||[]).filter(l=>t.includes(l.type)).map(l=>`${l.when} ${l.result}`).join(' | ');
-    return [c.num,c.name,owed(c),phoneOf(c),tries('call','wa'),mailOf(c),tries('mail'),tries('letter'),c.total<=0?(legal(c)?'Contencioso':''):wait(c)?`Em ${wait(c)} dias`:'Já pode',n.obs||''];
+    return [c.num,c.name,owed(c),phoneOf(c),tries('call','wa'),mailOf(c),tries('mail'),tries('letter'),legal(c)?'Contencioso':c.total<=0?'':wait(c)?`Em ${wait(c)} dias`:'Já pode',n.obs||''];
   });
 }
 function makeXlsx(sheets){

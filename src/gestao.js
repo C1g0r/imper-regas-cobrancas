@@ -1,6 +1,6 @@
 // Agenda, níveis de aviso, comparação de mapas e painel.
 const sum=a=>a.reduce((s,v)=>s+v,0);
-const stillOwes=c=>c.total>0&&!check(c);
+const stillOwes=c=>c.total>0&&!legal(c);
 const triedToday=c=>(S.notes[key(c)]?.log||[]).some(l=>dayOf(l)===today());
 const inAgenda=c=>stillOwes(c)&&!triedToday(c)&&!wait(c);
 const agendaSort=(a,b)=>b.total-a.total||maxLate(b)-maxLate(a);
@@ -159,6 +159,7 @@ function panel(){
   const cmp=compare();
   $('#dlg').innerHTML=`<h3>Painel · mapa de ${esc(cur().report.date)}</h3>
   <p>${debt.length} clientes com dívida · <b>${eur(all)}</b> · agenda de hoje: <b>${debt.filter(inAgenda).length}</b></p>
+  ${(L=>L.length?`<h4>Em contencioso (${L.length}) · ${eur(sum(L.map(owed)))}</h4>${table(L.map(c=>[c.name,owed(c)]))}`:'')(cur().report.clients.filter(legal))}
   <h4>Novo incumprimento neste mapa</h4>${cmp?((cur().novos||[]).some(x=>!x.old)?newRows(cur().novos.filter(x=>!x.old)):'<p class="muted">Nenhum cliente novo.</p>'):'<p class="muted">É preciso um mapa anterior para saber o que venceu entretanto.</p>'}
   <h4>Dívida por atraso</h4>${bands.map(([t,v])=>`<div class="band"><span>${t}</span><i style="width:${Math.max(0,v)/max*45}%"></i><b>${eur(v)}</b></div>`).join('')}
   <h4>10 maiores devedores</h4>${table(debt.map(c=>[c.name,c.total]).sort((a,b)=>b[1]-a[1]).slice(0,10))}

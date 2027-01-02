@@ -43,7 +43,7 @@ h1 .logo{width:40px;height:40px;border-radius:9px;vertical-align:middle;margin-r
 .aba{border:1px solid #c9d4df;border-radius:8px;margin:0 0 8px}.aba-t{padding:9px 12px;background:#eef3f8;border-radius:8px 8px 0 0;font-weight:600}#dlg.largo{width:min(860px,94vw)}.emails{display:flex;flex-wrap:wrap;gap:8px}.aba>div{padding:8px 12px}.linha-cc{display:flex;align-items:center;gap:6px;border:1px solid #c9d4df;border-radius:20px;padding:6px 12px;max-width:100%}.linha-cc label{overflow-wrap:anywhere;cursor:pointer}.linha-cc:has(:checked){background:#e3f3ea;border-color:#2e8b57}.linha-cc button{border:0;background:none;padding:0 2px}.novo-cc{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.novo-cc input{flex:1;min-width:180px}
 #hist{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin:10px 0}#hist[hidden]{display:none}#hist button{display:inline-flex;align-items:center;gap:6px}#hist button:disabled{opacity:.4;cursor:default}
 .lim{display:flex;gap:8px;align-items:center;padding:7px 4px}.lim span:first-of-type{flex:1}.lim.todos{border-bottom:1px solid #c9d4df}.lim-lista{max-height:45vh;overflow:auto;margin-bottom:10px}
-.cli{position:relative}.saldo{position:absolute;top:-8px;right:-8px;width:22px;height:22px;border-radius:50%;background:#1565c0;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #fff;cursor:help}.saldo:hover::after{content:attr(data-tip);position:absolute;right:0;top:28px;z-index:5;background:#1c2b3a;color:#fff;font-weight:400;font-size:13px;white-space:nowrap;border-radius:7px;padding:7px 10px}.cli:has(.saldo:hover){z-index:5}
+.cli{position:relative}.tot[data-tip]{position:relative;cursor:help}.tot[data-tip]:hover::after{content:attr(data-tip);position:absolute;right:0;top:26px;z-index:5;background:#1c2b3a;color:#fff;font-weight:400;font-size:13px;white-space:nowrap;border-radius:7px;padding:7px 10px}.cli:has(.tot[data-tip]:hover){z-index:5}
 .preview{white-space:pre-wrap;background:#eef3f8;border-radius:10px;padding:10px 12px;margin:10px 0;max-height:40vh;overflow:auto}
 #sheet{display:none}
 dialog{border:0;border-radius:12px;padding:18px;width:min(680px,94vw);max-height:90vh;box-shadow:0 10px 40px #0006}dialog::backdrop{background:#0007}
@@ -326,7 +326,7 @@ const HEAD=['Nº','Cliente','Valor em dívida','Telefone','Chamadas','Email cont
 function rowsOf(){
   return [...cur().report.clients].sort((a,b)=>a.name.localeCompare(b.name,'pt')).map(c=>{
     const n=S.notes[key(c)]||{},tries=(...t)=>(n.log||[]).filter(l=>t.includes(l.type)).map(l=>`${l.when} ${l.result}`).join(' | ');
-    return [c.num,c.name,owed(c),phoneOf(c),tries('call','wa'),mailOf(c),tries('mail'),tries('letter'),c.total<=0?(legal(c)?'Contencioso':''):wait(c)?`Em ${wait(c)} dias`:'Já pode',n.obs||''];
+    return [c.num,c.name,owed(c),phoneOf(c),tries('call','wa'),mailOf(c),tries('mail'),tries('letter'),legal(c)?'Contencioso':c.total<=0?'':wait(c)?`Em ${wait(c)} dias`:'Já pode',n.obs||''];
   });
 }
 function makeXlsx(sheets){
@@ -378,7 +378,7 @@ function reportPdf(){
 
 // Agenda, níveis de aviso, comparação de mapas e painel.
 const sum=a=>a.reduce((s,v)=>s+v,0);
-const stillOwes=c=>c.total>0&&!check(c);
+const stillOwes=c=>c.total>0&&!legal(c);
 const triedToday=c=>(S.notes[key(c)]?.log||[]).some(l=>dayOf(l)===today());
 const inAgenda=c=>stillOwes(c)&&!triedToday(c)&&!wait(c);
 const agendaSort=(a,b)=>b.total-a.total||maxLate(b)-maxLate(a);
@@ -537,6 +537,7 @@ function panel(){
   const cmp=compare();
   $('#dlg').innerHTML=`<h3>Painel · mapa de ${esc(cur().report.date)}</h3>
   <p>${debt.length} clientes com dívida · <b>${eur(all)}</b> · agenda de hoje: <b>${debt.filter(inAgenda).length}</b></p>
+  ${(L=>L.length?`<h4>Em contencioso (${L.length}) · ${eur(sum(L.map(owed)))}</h4>${table(L.map(c=>[c.name,owed(c)]))}`:'')(cur().report.clients.filter(legal))}
   <h4>Novo incumprimento neste mapa</h4>${cmp?((cur().novos||[]).some(x=>!x.old)?newRows(cur().novos.filter(x=>!x.old)):'<p class="muted">Nenhum cliente novo.</p>'):'<p class="muted">É preciso um mapa anterior para saber o que venceu entretanto.</p>'}
   <h4>Dívida por atraso</h4>${bands.map(([t,v])=>`<div class="band"><span>${t}</span><i style="width:${Math.max(0,v)/max*45}%"></i><b>${eur(v)}</b></div>`).join('')}
   <h4>10 maiores devedores</h4>${table(debt.map(c=>[c.name,c.total]).sort((a,b)=>b[1]-a[1]).slice(0,10))}
@@ -639,12 +640,12 @@ const contacted=c=>['call','wa','mail','letter'].some(t=>last(c,t));
 const cls=r=>([...CALL,...MAIL,['Carta enviada','ok'],['WhatsApp enviado','ok']].find(x=>x[0]===r)||[,''])[1];
 const check=c=>c.total<0&&(c.printed==null||Math.abs(c.printed-c.total)>.005);
 const maxLate=c=>Math.max(0,...c.docs.map(d=>d.late));
-// Faturas a negativo e com mais de 1000 dias: dívida em contencioso (provável processo judicial).
-const legal=c=>check(c)&&maxLate(c)>1000,owed=c=>legal(c)?-c.total:c.total;
+// Dívida com 1000 dias ou mais: contencioso (provável processo judicial). Nos casos "a verificar" o mapa traz as faturas a negativo.
+const legal=c=>maxLate(c)>=1000&&(c.total>0||check(c)),owed=c=>legal(c)&&c.total<0?-c.total:c.total;
 let q='',filter='',sort='name';
 function visible(){
   let l=cur().report.clients.filter(c=>(c.name+' '+c.num).toLowerCase().includes(q.toLowerCase()));
-  l=l.filter(c=>!filter||filter==='today'||(filter==='debt'?c.total>0||legal(c):filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c):filter==='due'?c.total>0&&!check(c)&&!wait(c):filter==='wait'?c.total>0&&wait(c)>0:filter==='none'?!contacted(c)&&c.total>0:filter==='letter'?!!last(c,'letter'):filter==='noletter'?!last(c,'letter')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
+  l=l.filter(c=>!filter||filter==='today'||(filter==='debt'?c.total>0||legal(c):filter==='credit'?c.total<0&&!check(c):filter==='check'?check(c)||legal(c):filter==='due'?c.total>0&&!legal(c)&&!wait(c):filter==='wait'?c.total>0&&!legal(c)&&wait(c)>0:filter==='none'?!contacted(c)&&c.total>0&&!legal(c):filter==='letter'?!!last(c,'letter'):filter==='noletter'?!last(c,'letter')&&c.total>0:last(c,'call')?.result===filter||last(c,'mail')?.result===filter));
   if(filter==='today')l=l.filter(inAgenda).sort(agendaSort);
   else if(sort==='total')l.sort((a,b)=>owed(b)-owed(a));else if(sort==='late')l.sort((a,b)=>maxLate(b)-maxLate(a));else l.sort((a,b)=>a.name.localeCompare(b.name,'pt'));
   l.sort((a,b)=>!!newOf(b)-!!newOf(a)); // novas faturas vencidas no topo, até haver notificação ou validação
@@ -656,7 +657,7 @@ function render(){
   const R=cur().report,sum=R.clients.filter(c=>!check(c)).reduce((s,c)=>s+c.total,0),ok=R.printedTotal!=null&&Math.abs(sum-R.printedTotal)<.01;
   const debt=R.clients.filter(c=>c.total>0),done=debt.filter(contacted).length;
   $('#app').innerHTML=`${backupWarning()}<div class="cards"><div class="card">Total não regularizado<b>${eur(sum)}</b><span class="tag ${ok?'ok':'bad'}">${ok?'Confere com o mapa':'Não confere com o mapa'}</span></div>
-  <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${debt.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>${(L=>L.length?`<p class="tag bad">Em contencioso: ${L.length} cliente${L.length>1?'s':''} · ${eur(L.reduce((t,c)=>t+owed(c),0))} (fora do total do mapa)</p>`:'')(R.clients.filter(legal))}
+  <div class="card">Clientes com dívida<b>${debt.length}</b></div><div class="card">Já contactados<b id="done">${done} de ${debt.length}</b></div><div class="card">Data do mapa<b>${esc(R.date)}</b></div></div>${(L=>L.length?`<p class="tag bad">Em contencioso: ${L.length} cliente${L.length>1?'s':''} · ${eur(L.reduce((t,c)=>t+owed(c),0))}</p>`:'')(R.clients.filter(legal))}
   <div class="tools"><input id="q" placeholder="Procurar cliente ou número" value="${esc(q)}">
   <select id="filter">${[['','Todos os clientes'],['debt','Com dívida'],['due','Pode notificar'],['today','Agenda de hoje'],['wait','Em contagem (15 dias)'],['none','Por contactar'],['letter','Carta enviada'],['noletter','Sem carta enviada'],...CALL.map(x=>[x[0],x[0]]),...MAIL.map(x=>[x[0],x[0]]),['credit','Saldo a favor do cliente'],['check','Contencioso / a verificar']].map(([v,t])=>`<option value="${v}" ${v===filter?'selected':''}>${t}</option>`).join('')}</select>
   <select id="sort">${[['name','Ordem alfabética'],['total','Maior valor'],['late','Maior atraso']].map(([v,t])=>`<option value="${v}" ${v===sort?'selected':''}>${t}</option>`).join('')}</select></div><div id="list"></div>`;
@@ -664,12 +665,12 @@ function render(){
   list();
   if($('#cli').open)paint();
 }
-function cycle(c){if(c.total<=0||check(c))return '';const w=wait(c);return w?`<span class="tag warn">Nova notificação em ${w} dia${w>1?'s':''}</span>`:(S.notes[key(c)]?.log?.length?'<span class="tag bad">Pode notificar de novo</span>':'')}
+function cycle(c){if(c.total<=0||legal(c))return '';const w=wait(c);return w?`<span class="tag warn">Nova notificação em ${w} dia${w>1?'s':''}</span>`:(S.notes[key(c)]?.log?.length?'<span class="tag bad">Pode notificar de novo</span>':'')}
 function tags(c){return cycle(c)+(legal(c)?'<span class="tag bad">Contencioso</span>':check(c)?'<span class="tag bad">A verificar</span>':'')+(S.notes[key(c)]?.await&&Object.keys(S.notes[key(c)].await).length?'<span class="tag warn">Falta confirmar envio</span>':'')+['call','wa','mail','letter'].map(t=>{const l=last(c,t);return l?`<span class="tag ${cls(l.result)}">${esc(l.result)}</span>`:''}).join('')}
 const creditText=c=>`Cliente com saldo positivo: tem ${eur(-c.total)} a receber`;
 function list(){
   const L=visible();
-  $('#list').innerHTML=L.map(c=>`<button class="cli${newOf(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${newOf(c)?'<span class="tag bad">'+newLabel(newOf(c))+'</span>':''}<span class="tot">${eur(owed(c))}</span>${c.total<0&&!check(c)?`<span class="saldo" role="img" aria-label="${creditText(c)}" data-tip="${creditText(c)}">!</span>`:''}</button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
+  $('#list').innerHTML=L.map(c=>`<button class="cli${newOf(c)?' novo':''}" data-k="${esc(key(c))}"><span class="n">${esc(c.name)} ${c.num?`<span class="muted">nº ${esc(c.num)}</span>`:''}</span>${tags(c)}${newOf(c)?'<span class="tag bad">'+newLabel(newOf(c))+'</span>':''}<span class="tot"${c.total<0&&!check(c)?` data-tip="${creditText(c)}"`:''}>${eur(owed(c))}</span></button>`).join('')||'<p class="muted">Nenhum cliente com este filtro.</p>';
   document.querySelectorAll('#list .cli').forEach((b,i)=>b.onclick=()=>openClient(L[i]));
 }
 let openKey=null;
@@ -724,12 +725,12 @@ function printLetter(c){
 }
 function body(d,c){
   const n=note(c),b=d.querySelector('.body');
-  b.innerHTML=`${legal(c)?'<p class="tag bad">Em contencioso (provável processo judicial): faturas em atraso há mais de 1000 dias. Não entra no total do mapa.</p>':check(c)?'<p class="tag bad">O mapa não traz um subtotal igual à soma destes documentos. Fica fora do total; confirme no PHC.</p>':''}
+  b.innerHTML=`${legal(c)?'<p class="tag bad">Em contencioso (provável processo judicial): faturas em atraso há 1000 dias ou mais.'+(check(c)?' Não entra no total do mapa.':'')+'</p>':check(c)?'<p class="tag bad">O mapa não traz um subtotal igual à soma destes documentos. Fica fora do total; confirme no PHC.</p>':''}
   <div class="scroll"><table><tr><th>Emissão</th><th>Descrição</th><th class="r">Valor</th><th class="r">Idade</th><th>Vencimento</th><th class="r">Atraso</th><th>Vendedor</th></tr>
   ${c.docs.map(x=>`<tr><td>${x.em}</td><td>${esc(x.desc)}</td><td class="r">${eur(x.val)}</td><td class="r">${x.age}</td><td>${x.due}</td><td class="r">${x.late}</td><td>${esc(x.seller)}</td></tr>`).join('')}
   <tr><th colspan="2">Total não regularizado</th><th class="r">${eur(owed(c))}</th><th colspan="4"></th></tr></table></div>
   <div class="contact"><strong>Cliente</strong><button data-go="ficha">Ficha do cliente</button><span class="tag ${complete(ficha(c))?'ok':'warn'}">${complete(ficha(c))?'Ficha completa':'Falta morada na ficha'}</span>${confirmed(c)?'':'<span class="tag bad">Confirmar se é este cliente</span>'}</div>
-  ${c.total>0&&!check(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button class="primary" data-go="letter">Carta (imprimir)</button></div>`:''}
+  ${c.total>0&&!legal(c)?`<div class="contact"><strong>Notificar</strong><button class="primary" data-go="wa">WhatsApp</button><button class="primary" data-go="eml">Email com extrato e assinatura</button><button class="primary" data-go="letter">Carta (imprimir)</button></div>`:''}
   <div class="contact"><strong>Chamada</strong><input type="date" data-day="call" value="${today()}" aria-label="Dia da chamada">${CALL.map(x=>`<button class="${x[1]}" data-t="call" data-r="${x[0]}">${x[0]}</button>`).join('')}</div>
   <ul>${n.log.map((l,i)=>`<li>${esc(l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''} <button data-del="${i}" aria-label="Apagar registo">×</button></li>`).join('')}</ul>
   <textarea rows="2" placeholder="Observações">${esc(n.obs)}</textarea>`;
@@ -853,7 +854,7 @@ async function load(f){
     for(let i=1;i<=doc.numPages;i++){const c=await(await doc.getPage(i)).getTextContent();pages.push(c.items.map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]})))}
     const r=parseReport(pages);
     if(!r.clients.length)throw new Error('não encontrei clientes; tem de ser a "Agenda de dívidas de clientes" do PHC');
-    const id='t'+Date.now();const tab={id,file:f.name,report:r};S.tabs.push(tab);S.active=id;q='';filter='';const fresh=markNew(tab);save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!check(c)&&!wait(c)).length}. Com novo incumprimento: ${fresh.length}.`;render();newAlert(fresh);
+    const id='t'+Date.now();const tab={id,file:f.name,report:r};S.tabs.push(tab);S.active=id;q='';filter='';const fresh=markNew(tab);save();$('#msg').textContent=`Importado: ${r.clients.length} clientes. Abri um novo separador. Em contagem (menos de ${DAYS} dias): ${r.clients.filter(c=>c.total>0&&!legal(c)&&wait(c)).length}. Podem ser notificados: ${r.clients.filter(c=>c.total>0&&!check(c)&&!wait(c)).length}. Com novo incumprimento: ${fresh.length}.`;render();newAlert(fresh);
   }catch(e){$('#msg').textContent='Não foi possível importar: '+e.message}
 }
 function renderTabs(){
@@ -867,7 +868,7 @@ function sheet(){
   if(!cur()){$('#sheet').innerHTML='';return}
   const R=cur().report,note_=c=>S.notes[key(c)]||{},has=c=>{const n=note_(c);return !!(n.log?.length||n.obs||n.email||n.phone)};
   const all=[...R.clients].sort((a,b)=>a.name.localeCompare(b.name,'pt'));
-  const info=all.filter(has),done=all.filter(c=>c.total>0&&contacted(c)),debt=all.filter(c=>c.total>0),todo=debt.filter(c=>!contacted(c));
+  const info=all.filter(has),done=all.filter(c=>c.total>0&&contacted(c)),debt=all.filter(c=>c.total>0),todo=debt.filter(c=>!contacted(c)&&!legal(c));
   const name=c=>`${esc(c.name)}${c.num?' (nº '+esc(c.num)+')':''}`;
   const tries=(c,t)=>(note_(c).log||[]).filter(l=>l.type===t).sort((a,b)=>dayOf(a).localeCompare(dayOf(b))).map(l=>`<div>${esc(dayOf(l)?showDay(dayOf(l)):l.when)} · ${esc(l.result)}${l.to?' · '+esc(l.to):''}</div>`).join('')||'—';
   $('#sheet').innerHTML=`<h2>Imper Regas · Registo de contactos a clientes</h2><div>Mapa de ${esc(R.date)} · Impresso em ${showDay(today())} · Contactados ${done.length} de ${debt.length} clientes com dívida</div>
@@ -921,7 +922,7 @@ if(WEB){
   link('manifest','manifest.webmanifest');link('apple-touch-icon','icon-192.png');
   navigator.storage?.persist?.();
   // Atualizações: procura ao abrir, ao voltar à janela e de 30 em 30 minutos; o botão força a procura.
-  const VERSION='2b664cf6',up=$('#update'),sw=navigator.serviceWorker;
+  const VERSION='32999140',up=$('#update'),sw=navigator.serviceWorker;
   up.hidden=false;up.title='Procurar atualizações (versão '+VERSION+')';
   const newest=async()=>{const t=await (await fetch('versao.txt',{cache:'no-store'})).text();return t.trim()};
   const check=async()=>{
